@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 from os import PathLike
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import torch.nn as nn  # ty:ignore
 import torch.optim as optim  # ty:ignore
 from torch.utils.data import DataLoader  # ty:ignore
 
-from .data import IntersectionDataset
+from .data import Grid, IntersectionDataset
 from .model import DeepConvNet
 
 _logger = logging.getLogger(__name__)
@@ -18,7 +19,7 @@ NUM_LAYERS = 7
 
 
 def _train_model(
-    model: nn.Module,
+    model: DeepConvNet,
     train_loader: DataLoader,
     val_loader: DataLoader | None = None,
     epochs: int = 5,
@@ -103,64 +104,76 @@ def _train_model(
             model.save(save_path)
 
     # Save final model regardless
-    final_path = str(save_path).replace(".pth", "_final.pth")
+    save_path = Path(save_path)
+    final_path = save_path.with_stem(save_path.stem + "_final")
     model.save(final_path)
     _logger.info(f"Final model saved to {final_path}")
-    _logger.info(f""""Use model like this:
-    model = DeepConvNet.load('{final_path}')
-    model.eval()")
-    """)
 
     return model
 
 
 def train_model(
-    image_paths: list[Path],
-    intersection_coords: list[list[tuple[int, int]]],
-    save_path: str | PathLike = "intersection_mode.pth",
-):
+    image_paths: Sequence[Path],
+    grids: Sequence[Grid],
+    save_path: str | PathLike = "intersection_model.pth",
+    epochs: int = 5,
+    learning_rate: float = 0.001,
+    batch_size: int = 32,
+    val_fraction: float = 0.2,
+    patch_size: int = 128,
+    augment: bool = False,
+    device: str | None = None,
+) -> DeepConvNet:
     """
-    Train corner detection model on annotated images.
+    Train an intersection model on images with known grids.
+
+    The best model (lowest validation loss) goes to `save_path`, the model
+    after the last epoch to `<save_path stem>_final.pth`.
 
     Args:
-        image_paths: Paths to training images
-        intersection_coords: List of corner coordinates for each image
-            Format: [[(x1,y1), (x2,y2), ...], ...] - one list per image
-        save_path: Where to save trained model
+        image_paths: training images
+        grids: one grid per image, as rows of (x, y) intersection points
+            (the `points` of a `SegmentedTable`)
+        save_path: where to save the trained model
+        epochs: number of passes over the training data
+        learning_rate: Adam learning rate
+        batch_size: patches per training step
+        val_fraction: part of the samples kept for validation
+        patch_size: side of the square patch around each sample
+        augment: randomly rotate patches by multiples of 90 degrees
+        device: torch device, default: cuda if available, else cpu
 
     Example:
-        >>> from pathlib import Path
-        >>> import json
-        >>>
-        >>> # Load annotations from saved SegmentedTables
+        >>> from taulu import SegmentedTable
         >>> images = [Path("table_01.png"), Path("table_02.png")]
-        >>> coords = []
-        >>> for img in images:
-        >>>     with open(img.with_suffix(".json")) as f:
-        >>>         data = json.load(f)
-        >>>         corners = [(x,y) for row in data["points"]
-        >>>                   for (x,y) in row if x is not None]
-        >>>         coords.append(corners)
-        >>>
-        >>> train_model(images, coords, "my_model.pth")
+        >>> grids = [SegmentedTable.from_saved(i.with_suffix(".json")).points for i in images]
+        >>> train_model(images, grids, "my_model.pth")
     """
+    if len(image_paths) != len(grids):
+        raise ValueError("give exactly one grid per image")
 
     dataset = IntersectionDataset(
-        image_paths=image_paths,
-        intersection_coords=intersection_coords,
+        image_paths, grids, patch_size=patch_size, augment=augment
     )
 
-    train_size = int(0.8 * len(dataset))
-    val_size = len(dataset) - train_size
+    val_size = int(val_fraction * len(dataset))
     train_dataset, val_dataset = torch.utils.data.random_split(
-        dataset, [train_size, val_size]
+        dataset, [len(dataset) - val_size, val_size]
     )
 
-    train_loader = DataLoader(train_dataset, batch_size=32, shuffle=True)
-    val_loader = DataLoader(val_dataset, batch_size=32)
+    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
+    val_loader = DataLoader(val_dataset, batch_size=batch_size) if val_size else None
 
-    _logger.info("Training deep convolutional model...")
+    _logger.info(f"Training on {len(train_dataset)} patches, validating on {val_size}")
     model = DeepConvNet(
         kernel_size=KERNEL_SIZE, initial_filters=INITIAL_FILTERS, num_layers=NUM_LAYERS
     )
-    _train_model(model, train_loader, val_loader, save_path=save_path)
+    return _train_model(
+        model,
+        train_loader,
+        val_loader,
+        epochs=epochs,
+        learning_rate=learning_rate,
+        device=device or ("cuda" if torch.cuda.is_available() else "cpu"),
+        save_path=save_path,
+    )

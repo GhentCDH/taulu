@@ -1,3 +1,6 @@
+import math
+import random
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -5,183 +8,137 @@ import torch  # ty:ignore
 from PIL import Image
 from torch.utils.data import Dataset  # ty:ignore
 
+type Point = tuple[int, int]
+type Grid = Sequence[Sequence[Point]]
+type Sample = tuple[int, int, int, float]
+
+NEAR_MISS_OFFSETS = (
+    (10, 0),
+    (-10, 0),
+    (0, 10),
+    (0, -10),
+    (5, 5),
+    (-5, 5),
+    (5, -5),
+    (-5, -5),
+)
+
 
 class IntersectionDataset(Dataset):
-    """Simplified dataset that returns full patches for kernel-based learning."""
+    """
+    Patches around grid intersections (positives) and around other places
+    (negatives) for training `DeepConvNet`.
+
+    Negatives come from three sources: random points away from intersections,
+    points on the rules between neighbouring intersections, and points just
+    next to an intersection.
+    """
 
     def __init__(
         self,
-        image_paths: list[Path],
-        intersection_coords: list[list[tuple[int, int]]],
+        image_paths: Sequence[Path],
+        grids: Sequence[Grid],
         patch_size: int = 128,
         negative_samples_per_positive: int = 5,
+        line_sample_density: float = 0.08,
         augment: bool = False,
     ):
-        self.image_paths = image_paths
-        self.intersection_coords = intersection_coords
-        self.patch_size = patch_size
+        """
+        Args:
+            image_paths: training images
+            grids: one grid per image, as rows of (x, y) intersection points
+                (the `points` of a `SegmentedTable`)
+            patch_size: side of the square patch around each sample
+            negative_samples_per_positive: random negatives per intersection
+            line_sample_density: negatives per pixel of rule length
+            augment: randomly rotate patches by multiples of 90 degrees
+        """
         self.half_patch = patch_size // 2
+        self.patch_size = patch_size
         self.neg_ratio = negative_samples_per_positive
+        self.line_density = line_sample_density
         self.augment = augment
 
-        # Load images
-        self.images = []
-        for path in image_paths:
-            img = Image.open(path).convert("L")
-            img = np.array(img, dtype=np.float32) / 255.0
-            self.images.append(img)
+        self.images = [
+            np.asarray(Image.open(path).convert("L"), dtype=np.float32) / 255.0
+            for path in image_paths
+        ]
+        self.samples = [
+            sample
+            for img_idx, grid in enumerate(grids)
+            for sample in self._samples_for(img_idx, grid)
+        ]
 
-        self.samples = self._generate_samples()
+    def _inside(self, x: int, y: int, h: int, w: int) -> bool:
+        return (
+            self.half_patch <= x < w - self.half_patch
+            and self.half_patch <= y < h - self.half_patch
+        )
 
-    def _generate_samples(self):
-        samples = []
+    def _samples_for(self, img_idx: int, grid: Grid) -> Iterator[Sample]:
+        h, w = self.images[img_idx].shape
+        coords = [(int(x), int(y)) for row in grid for x, y in row]
 
-        for img_idx, (img, coords) in enumerate(
-            zip(self.images, self.intersection_coords, strict=False)
-        ):
-            h, w = img.shape
+        positives = (
+            (img_idx, x, y, 1.0) for x, y in coords if self._inside(x, y, h, w)
+        )
+        near_misses = (
+            (img_idx, x + dx, y + dy, 0.0)
+            for x, y in coords
+            for dx, dy in NEAR_MISS_OFFSETS
+            if self._inside(x + dx, y + dy, h, w)
+        )
+        columns = [list(col) for col in zip(*grid, strict=False)]
+        segments = [
+            (line[i], line[i + 1])
+            for line in [*grid, *columns]
+            for i in range(len(line) - 1)
+        ]
+        on_lines = (
+            (img_idx, x, y, 0.0)
+            for a, b in segments
+            for x, y in self._points_on_segment(a, b)
+            if self._inside(x, y, h, w)
+        )
 
-            # Positive samples
-            for x, y in coords:
-                if (
-                    self.half_patch <= x < w - self.half_patch
-                    and self.half_patch <= y < h - self.half_patch
-                ):
-                    samples.append((img_idx, x, y, 1.0))
+        yield from positives
+        yield from self._random_negatives(img_idx, coords, h, w)
+        yield from on_lines
+        yield from near_misses
 
-            # Negative samples
-            n_positive = len(coords)
-            n_negative = n_positive * self.neg_ratio
-            exclusion_radius = self.patch_size // 5
+    def _random_negatives(
+        self, img_idx: int, coords: list[Point], h: int, w: int
+    ) -> Iterator[Sample]:
+        if w <= 2 * self.half_patch or h <= 2 * self.half_patch:
+            return
+        exclusion = self.patch_size // 5
+        points = np.asarray(coords).reshape(-1, 2)
 
-            for _ in range(n_negative):
-                attempts = 0
-                while attempts < 100:
-                    x = np.random.randint(self.half_patch, w - self.half_patch)
-                    y = np.random.randint(self.half_patch, h - self.half_patch)
+        def far_enough(x: int, y: int) -> bool:
+            near = (np.abs(points[:, 0] - x) <= exclusion) & (
+                np.abs(points[:, 1] - y) <= exclusion
+            )
+            return not near.any()
 
-                    far_enough = all(
-                        abs(x - ix) > exclusion_radius or abs(y - iy) > exclusion_radius
-                        for ix, iy in coords
-                    )
-
-                    if far_enough:
-                        samples.append((img_idx, x, y, 0.0))
-                        break
-                    attempts += 1
-
-            # Negative samples on lines between intersections
-            line_negatives = self._generate_line_negatives(img_idx, coords, h, w)
-            samples.extend(line_negatives)
-
-            # ADD: Near-miss negatives (just offset from intersections)
-            coord_count = 0
-            for x, y in coords:
-                for dx, dy in [
-                    (10, 0),
-                    (-10, 0),
-                    (0, 10),
-                    (0, -10),
-                    (5, 5),
-                    (-5, 5),
-                    (5, -5),
-                    (-5, -5),
-                ]:
-                    nx, ny = x + dx, y + dy
-                    if (
-                        self.half_patch <= nx < w - self.half_patch
-                        and self.half_patch <= ny < h - self.half_patch
-                    ):
-                        samples.append((img_idx, nx, ny, 0.0))
-                        coord_count += 1
-
-        return samples
-
-    def _generate_line_negatives(
-        self, img_idx: int, coords: list[tuple[int, int]], h: int, w: int
-    ) -> list[tuple[int, int, int, float]]:
-        """Generate negative samples on lines between neighboring intersections in the table grid."""
-        import math
-        import random
-
-        samples = []
-        # Need to reconstruct the row structure from the flattened coords
-        # Load the original JSON structure for this image
-        _image_path = self.image_paths[img_idx]
-        # points_path = Path(f"./points_{img_idx}.json")
-        points_path = Path("./primitief2.json")
-        if not points_path.exists():
-            return samples
-        import json
-
-        with open(points_path) as f:
-            rows = json.load(f)["points"]  # [[[x, y], ...], ...] - list of rows
-
-        density = 0.08  # Average number of negative samples per pixel of line length
-
-        # Horizontal lines: sample between neighbors in the same row
-        for row in rows:
-            for i in range(len(row) - 1):
-                x1, y1 = row[i][0], row[i][1]
-                x2, y2 = row[i + 1][0], row[i + 1][1]  # Right neighbor in same row
-                # Calculate line length
-                line_length = math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)
-                # Expected number of samples for this line segment
-                expected_samples = line_length * density
-                # Use Poisson distribution for actual number (more realistic)
-                num_samples = max(
-                    1, int(random.gauss(expected_samples, math.sqrt(expected_samples)))
+        for _ in range(len(coords) * self.neg_ratio):
+            candidates = (
+                (
+                    random.randrange(self.half_patch, w - self.half_patch),
+                    random.randrange(self.half_patch, h - self.half_patch),
                 )
+                for _ in range(100)
+            )
+            found = next((c for c in candidates if far_enough(*c)), None)
+            if found is not None:
+                yield (img_idx, *found, 0.0)
 
-                # Sample random points between horizontal neighbors
-                for _ in range(num_samples):
-                    frac = random.uniform(0.1, 0.9)  # Avoid endpoints
-                    x = int(x1 + (x2 - x1) * frac)
-                    y = int(y1 + (y2 - y1) * frac)
-                    if (
-                        self.half_patch <= x < w - self.half_patch
-                        and self.half_patch <= y < h - self.half_patch
-                    ):
-                        samples.append((img_idx, x, y, 0.0))
-
-        # Vertical lines: sample between neighbors in the same column
-        if rows and len(rows) > 0:
-            n_cols = len(rows[0])
-            for col_idx in range(n_cols):
-                # Extract all points in this column across all rows
-                column = []
-                for row in rows:
-                    if col_idx < len(row):
-                        column.append(row[col_idx])
-                for i in range(len(column) - 1):
-                    x1, y1 = column[i][0], column[i][1]
-                    x2, y2 = (
-                        column[i + 1][0],
-                        column[i + 1][1],
-                    )  # Bottom neighbor in same column
-                    # Calculate line length
-                    line_length = math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)
-                    # Expected number of samples for this line segment
-                    expected_samples = line_length * density
-                    # Use Poisson distribution for actual number (more realistic)
-                    num_samples = max(
-                        1,
-                        int(
-                            random.gauss(expected_samples, math.sqrt(expected_samples))
-                        ),
-                    )
-
-                    # Sample random points between vertical neighbors
-                    for _ in range(num_samples):
-                        frac = random.uniform(0.1, 0.9)  # Avoid endpoints
-                        x = int(x1 + (x2 - x1) * frac)
-                        y = int(y1 + (y2 - y1) * frac)
-                        if (
-                            self.half_patch <= x < w - self.half_patch
-                            and self.half_patch <= y < h - self.half_patch
-                        ):
-                            samples.append((img_idx, x, y, 0.0))
-        return samples
+    def _points_on_segment(self, a: Sequence[int], b: Sequence[int]) -> Iterator[Point]:
+        length = math.dist(a, b)
+        expected = length * self.line_density
+        count = max(1, int(random.gauss(expected, math.sqrt(expected))))
+        for _ in range(count):
+            t = random.uniform(0.1, 0.9)
+            yield (int(a[0] + (b[0] - a[0]) * t), int(a[1] + (b[1] - a[1]) * t))
 
     def __len__(self):
         return len(self.samples)
@@ -190,16 +147,13 @@ class IntersectionDataset(Dataset):
         img_idx, x, y, label = self.samples[idx]
         img = self.images[img_idx]
 
-        # Extract patch
         patch = img[
             y - self.half_patch : y + self.half_patch,
             x - self.half_patch : x + self.half_patch,
         ]
 
-        # Optional augmentation: 90-degree rotations
-        if self.augment and np.random.rand() > 0.5:
-            k = np.random.randint(0, 4)
-            patch = np.rot90(patch, k)
+        if self.augment and random.random() > 0.5:
+            patch = np.rot90(patch, random.randrange(4))
 
         patch = torch.from_numpy(patch.copy()).unsqueeze(0)
         label = torch.tensor([label], dtype=torch.float32)
