@@ -9,7 +9,6 @@ from typing import Literal, cast
 
 import cv2 as cv
 import numpy as np
-import pandas as pd
 from cv2.typing import MatLike
 from numpy.typing import NDArray
 
@@ -303,14 +302,9 @@ class TemplateMatcher:
         # Prune reference points based upon distance between
         # key points. This assumes a fairly good alignment to start with
         # due to the protocol used (location of the sheets)
-        p1 = pd.DataFrame(data=points1)
-        p2 = pd.DataFrame(data=points2)
-        refdist = abs(p1 - p2)
-
-        mask_x = refdist.loc[:, 0] < (im.shape[0] * self._max_dist)
-        mask_y = refdist.loc[:, 1] < (im.shape[1] * self._max_dist)
-        mask = mask_x & mask_y
-        mask_array = mask.to_numpy()
+        height, width = im.shape[:2]
+        max_dist = np.array([width, height]) * self._max_dist
+        mask_array = (np.abs(points1 - points2) < max_dist).all(axis=1)
         points1 = points1[mask_array]
         points2 = points2[mask_array]
 
