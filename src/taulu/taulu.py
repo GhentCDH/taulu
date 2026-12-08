@@ -38,6 +38,13 @@ def get_param(param, side: str):
 type Splittable[T] = Split[T] | T
 
 
+def _read_image(path: PathLike[str] | str) -> MatLike:
+    image = cv2.imread(os.fspath(path)) if exists(path) else None
+    if image is None:
+        raise TauluException(f"could not read image {os.fspath(path)}")
+    return image
+
+
 class Taulu:
     """
     High-level API for table segmentation from images.
@@ -180,9 +187,7 @@ class Taulu:
                 template_left = TableTemplate.from_saved(annotation_path.left)  # ty: ignore[unresolved-attribute]
                 template_right = TableTemplate.from_saved(annotation_path.right)  # ty: ignore[unresolved-attribute]
 
-            self._header = Split(
-                cv2.imread(os.fspath(header.left)), cv2.imread(os.fspath(header.right))
-            )
+            self._header = Split(_read_image(header.left), _read_image(header.right))
 
             self._aligner = Split(
                 TemplateMatcher(
@@ -250,7 +255,7 @@ class Taulu:
 
         else:
             template_path = Path(template_path)
-            self._header = cv2.imread(os.fspath(template_path))
+            self._header = _read_image(template_path)
             self._aligner = TemplateMatcher(
                 self._header,
                 method=cast(FeatureDetector, feature_detector),
@@ -472,9 +477,7 @@ class Taulu:
 
         if not isinstance(image, MatLike):
             image = cast(str | PathLike[str], image)
-            tmp_image = cv2.imread(os.fspath(image))
-            assert tmp_image is not None
-            image = tmp_image
+            image = _read_image(image)
 
         now = perf_counter()
         h = self._aligner.align(
