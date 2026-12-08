@@ -47,8 +47,8 @@ class TrOCR:
     """Minimal standalone TrOCR wrapper that transcribes OpenCV (BGR) images."""
 
     def __init__(self):
-        import torch
-        from transformers import (
+        import torch  # ty: ignore[unresolved-import]
+        from transformers import (  # ty: ignore[unresolved-import]
             TrOCRProcessor,
             VisionEncoderDecoderModel,
             logging,
@@ -109,7 +109,7 @@ def ocr_table(grid: SegmentedTable, image: MatLike, ocr: TrOCR) -> list[list[str
 
 def write_csv(transcriptions: list[list[str]], path: str):
     """Write the transcribed cells to a CSV matching the table structure."""
-    with open(path, "w, newline="") as f:
+    with open(path, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerows(transcriptions)
     print(f"Wrote {path}")
@@ -142,6 +142,7 @@ def main():
     print(f"Detected {grid.rows} rows x {grid.cols} cols")
 
     image = cv2.imread(table_image)
+    assert image is not None, f"could not read {table_image}"
 
     ocr = TrOCR()
     transcriptions = ocr_table(grid, image, ocr)
