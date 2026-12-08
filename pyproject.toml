@@ -15,7 +15,7 @@ dependencies = [
 
 [project.optional-dependencies]
 notebook = ["ipykernel>=7.2.0", "ipympl>=0.10.0"]
-torch = ["pillow>=12.1.1"]
+nn = ["torch>=2.5", "pillow>=12.1.1"]
 
 [project.scripts]
 taulu = "taulu:main"
@@ -62,7 +62,7 @@ indent-style = "space"
 known-first-party = ["taulu"]
 
 [tool.ty.src]
-exclude = ["src/taulu/torch/", "examples/demo.ipynb"]
+exclude = ["src/taulu/nn/", "examples/demo.ipynb"]
 
 [tool.ty.rules]
 no-matching-overload = "ignore"

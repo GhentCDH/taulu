@@ -2,8 +2,8 @@ import logging
 from pathlib import Path
 
 import numpy as np
-import torch
-import torch.nn as nn
+import torch  # ty:ignore
+import torch.nn as nn  # ty:ignore
 from PIL import Image
 
 logger = logging.getLogger(__name__)

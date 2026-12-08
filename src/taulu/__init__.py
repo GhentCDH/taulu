@@ -72,10 +72,3 @@ __all__ = [
     "TauluConfig",
     "TemplateMatcher",
 ]
-
-try:
-    from . import gpu  # noqa: F401  # ty: ignore[unresolved-import]
-
-    __all__.append("gpu")
-except ImportError:
-    pass
