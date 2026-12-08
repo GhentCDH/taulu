@@ -61,14 +61,7 @@ quote-style = "double"
 indent-style = "space"
 
 [tool.ruff.lint.isort]
-known-first-party = [
-  "glashelder",
-  "common",
-  "clipcluster",
-  "classification",
-  "preprocessing",
-  "qwenvlm",
-]
+known-first-party = ["taulu"]
 
 [tool.ty.src]
 exclude = ["src/taulu/torch/", "examples/demo.ipynb"]
