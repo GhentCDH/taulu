@@ -11,6 +11,7 @@ dependencies = [
   "scikit-image>=0.25.2",
   "scipy>=1.15.2",
   "pydantic>=2.0",
+  "typer>=0.15",
 ]
 
 [project.optional-dependencies]
@@ -18,7 +19,7 @@ notebook = ["ipykernel>=7.2.0", "ipympl>=0.10.0"]
 nn = ["torch>=2.5", "pillow>=12.1.1"]
 
 [project.scripts]
-taulu = "taulu:main"
+taulu = "taulu.cli:main"
 taulu-schema = "taulu.schema:main"
 
 [tool.pytest.ini_options]

@@ -70,6 +70,31 @@ uv add taulu
 
 For the interactive notebook tools (`show_cells`, `annotate` in Jupyter), install the `notebook` extra: `pip install taulu[notebook]`.
 
+## Command line
+
+```bash
+taulu table.png -t header.png > grid.json
+taulu table.png -t header_left.png -t header_right.png --search-radius 80
+taulu table.png -c table.toml -o grid.json
+```
+
+The output is JSON with `rows`, `cols`, `right_offset` and the grid `points`. Options on the command line override the TOML config. Run `taulu --help` for all options.
+
+## Learned intersection detection
+
+Taulu can replace its hand-made intersection filter with a small CNN that you train on your own tables. Install the `nn` extra (`pip install taulu[nn]`; install torch first if you need a specific CUDA or CPU build).
+
+```bash
+# 1. segment some images and correct the grids (table_01.json, ...)
+taulu table_01.png -c table.toml -o table_01.json
+# 2. train on the images with their grid JSON next to them
+taulu train table_01.png table_02.png -o model.pth
+# 3. segment with the model
+taulu table_03.png -c table.toml --model model.pth
+```
+
+In a TOML config, set `intersection_model = "model.pth"`.
+
 ## Quickstart
 
 ```python

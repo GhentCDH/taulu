@@ -55,7 +55,7 @@ from .template_matcher import FeatureDetector, TemplateMatcher
 
 __pdoc__ = {}
 __pdoc__["constants"] = False
-__pdoc__["main"] = False
+__pdoc__["cli"] = False
 __pdoc__["decorators"] = False
 __pdoc__["error"] = False
 __pdoc__["types"] = False
