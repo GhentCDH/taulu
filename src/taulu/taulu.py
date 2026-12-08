@@ -516,7 +516,10 @@ class Taulu:
         if self._auto_row_heights:
             now_ar = perf_counter()
             if isinstance(self._grid_detector, Split):
-                filtered_pre = self._grid_detector.apply(image, visual=debug_view)  # ty:ignore
+                # Split has its own `apply`, so name the TableDetector method explicitly
+                filtered_pre = self._grid_detector.apply(
+                    TableDetector.apply, image, visual=debug_view
+                )
                 assert isinstance(self._template, Split)
                 header_h = Split(
                     self._template.left.cell_height(1.0),  # ty:ignore[unresolved-attribute]
