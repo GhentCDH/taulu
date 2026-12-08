@@ -180,5 +180,4 @@ class TestSchema:
     def test_schema_property_count(self):
         """All config fields + $schema should be present."""
         schema = generate_schema()
-        # 26 config fields + $schema = 27
-        assert len(schema["properties"]) == 27
+        assert len(schema["properties"]) == len(TauluConfig.model_fields) + 1

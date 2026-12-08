@@ -296,6 +296,19 @@
       "title": "Row Detection Path Scale",
       "type": "number"
     },
+    "intersection_model": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Trained taulu.nn model (.pth) that replaces the cross-kernel intersection filter. Needs taulu[nn].",
+      "title": "Intersection Model"
+    },
     "$schema": {
       "type": "string",
       "description": "Path or URL to this JSON Schema file."

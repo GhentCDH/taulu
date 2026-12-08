@@ -160,6 +160,10 @@ class TauluConfig(BaseModel):
         default=0.25,
         description="Downscale factor (0, 1] for the A* path following used by auto row height detection.",
     )
+    intersection_model: str | None = Field(
+        default=None,
+        description="Trained taulu.nn model (.pth) that replaces the cross-kernel intersection filter. Needs taulu[nn].",
+    )
 
     @classmethod
     def from_toml(cls, *paths: PathLike[str] | str) -> "TauluConfig":

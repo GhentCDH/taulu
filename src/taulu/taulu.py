@@ -97,6 +97,7 @@ class Taulu:
         min_row_height_factor: Splittable[float] = 0.5,
         max_row_height_factor: Splittable[float] = 1.5,
         row_detection_path_scale: float = 0.25,
+        intersection_model: PathLike[str] | str | None = None,
     ):
         """
         Args:
@@ -135,7 +136,16 @@ class Taulu:
             row_detection_path_scale: Downscale factor (0, 1] for the A* path
                 following used by `auto_row_heights`. Lower = faster, less precise.
                 Default: 0.25
+            intersection_model: Path to a trained `taulu.nn` model. If given, the model
+                output replaces the cross-kernel intersection filter. Needs `taulu[nn]`.
+                Default: None
         """
+        self._intersection_model = None
+        if intersection_model is not None:
+            from .nn import DeepConvNet
+
+            self._intersection_model = DeepConvNet.load(intersection_model)
+
         self._detection_scale = detection_scale
         self._auto_row_heights = auto_row_heights
         self._min_row_height_factor = min_row_height_factor
@@ -152,7 +162,7 @@ class Taulu:
         self._row_height_factor = row_height_factor
 
         if isinstance(template_path, Split) or isinstance(annotation_path, Split):
-            header = Split(Path(template_path.left), Path(template_path.right))  # ty:ignore[unresolved-attribute]
+            header = Split(Path(template_path.left), Path(template_path.right))
 
             if not exists(header.left.with_suffix(".png")) or not exists(
                 header.right.with_suffix(".png")
@@ -479,6 +489,22 @@ class Taulu:
             image = cast(str | PathLike[str], image)
             image = _read_image(image)
 
+        intersections: MatLike | None = None
+        if isinstance(filtered, MatLike):
+            intersections = cast(MatLike, filtered)
+        elif filtered is not None:
+            intersections = cv2.imread(os.fspath(filtered), cv2.IMREAD_GRAYSCALE)
+            if intersections is None:
+                raise TauluException(f"could not read image {os.fspath(filtered)}")
+        elif self._intersection_model is not None:
+            from .nn import apply_kernel_to_image_tiled
+
+            now = perf_counter()
+            intersections = apply_kernel_to_image_tiled(
+                self._intersection_model, cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            )
+            logger.info(f"Intersection model took {perf_counter() - now:.2f} seconds")
+
         now = perf_counter()
         h = self._aligner.align(
             image,  # ty: ignore[invalid-argument-type]
@@ -511,15 +537,20 @@ class Taulu:
             top_row = make_top_row(self._template, self._aligner, h)  # ty:ignore
 
         cell_heights = self._cell_heights
-        filtered_pre: MatLike | Split | None = None
+        filtered_pre: MatLike | Split | None = intersections
 
         if self._auto_row_heights:
             now_ar = perf_counter()
-            if isinstance(self._grid_detector, Split):
+            if filtered_pre is None:
                 # Split has its own `apply`, so name the TableDetector method explicitly
-                filtered_pre = self._grid_detector.apply(
-                    TableDetector.apply, image, visual=debug_view
+                filtered_pre = (
+                    self._grid_detector.apply(
+                        TableDetector.apply, image, visual=debug_view
+                    )
+                    if isinstance(self._grid_detector, Split)
+                    else self._grid_detector.apply(image, visual=debug_view)  # ty:ignore
                 )
+            if isinstance(self._grid_detector, Split):
                 assert isinstance(self._template, Split)
                 header_h = Split(
                     self._template.left.cell_height(1.0),  # ty:ignore[unresolved-attribute]
@@ -551,13 +582,12 @@ class Taulu:
                     detected.right or self._cell_heights.right,  # ty:ignore[unresolved-attribute]
                 )
             else:
-                filtered_pre = self._grid_detector.apply(image, visual=debug_view)  # ty:ignore
                 header_h_one = self._template.cell_height(1.0)
                 min_h_one = int(header_h_one * cast(float, self._min_row_height_factor))
                 max_h_one = int(header_h_one * cast(float, self._max_row_height_factor))
                 detected_one = self._grid_detector.detect_row_heights(
                     image,  # ty:ignore[invalid-argument-type]
-                    filtered_pre,
+                    cast(MatLike, filtered_pre),
                     top_row,  # ty:ignore
                     min_h_one,
                     max_h_one,
@@ -575,7 +605,7 @@ class Taulu:
             cell_heights,  # ty:ignore
             visual=debug_view,
             visual_notebook=debug_view_notebook,
-            filtered=filtered if filtered is not None else filtered_pre,  # ty:ignore
+            filtered=filtered_pre,  # ty:ignore
             smooth=self._smooth,
             smooth_strength=self._smooth_strength,
             smooth_iterations=self._smooth_iterations,
