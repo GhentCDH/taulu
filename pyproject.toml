@@ -5,18 +5,16 @@ description = "Segment a table from an image"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-  "ipykernel>=7.2.0",
-  "ipympl>=0.10.0",
   "matplotlib>=3.10.6",
   "numpy>=2.2.4",
   "opencv-contrib-python>=4.13.0.92",
-  "pandas>=2.2.3",
   "scikit-image>=0.25.2",
   "scipy>=1.15.2",
   "pydantic>=2.0",
 ]
 
 [project.optional-dependencies]
+notebook = ["ipykernel>=7.2.0", "ipympl>=0.10.0"]
 torch = ["pillow>=12.1.1"]
 
 [project.scripts]
@@ -84,4 +82,6 @@ dev = [
   "maturin>=1.0,<2.0",
   "ruff>=0.15.7",
   "ty>=0.0.24",
+  "ipykernel>=7.2.0",
+  "ipympl>=0.10.0",
 ]

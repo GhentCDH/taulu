@@ -68,6 +68,8 @@ pip install taulu
 uv add taulu
 ```
 
+For the interactive notebook tools (`show_cells`, `annotate` in Jupyter), install the `notebook` extra: `pip install taulu[notebook]`.
+
 ## Quickstart
 
 ```python
