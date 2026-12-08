@@ -16,3 +16,7 @@ def test_threshold():
     im = cv.imread(table_image_path(0))
     result = sauvola(im, k=0.04, window_size=15)
     show(result, title="sauvola thresholded")
+
+
+if __name__ == "__main__":
+    test_threshold()
