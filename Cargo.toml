@@ -24,15 +24,14 @@ needless_pass_by_value = "allow"
 [profile.release]
 lto = true
 codegen-units = 1
-panic = "abort"
+panic = "unwind"
 
 [dependencies]
 # "extension-module" tells pyo3 we want to build an extension module (skips linking against libpython.so)
-# "abi3-py39" tells pyo3 (and maturin) to build using the stable ABI with minimum Python version 3.9
-# used to be version = "0.22.4"
+# "abi3-py312" tells pyo3 (and maturin) to build using the stable ABI with minimum Python version 3.12
 pyo3 = { version = "0.28.3", features = [
   "extension-module",
-  "abi3-py39",
+  "abi3-py312",
   "generate-import-lib",
 ] }
 pathfinding = "4.14.0"
