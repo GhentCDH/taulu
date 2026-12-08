@@ -3,7 +3,7 @@ alias ta := test-auto
 alias b := build
 
 # test this python project
-test-all +args:
+test-all *args:
   uv run pytest {{args}}
 
 test-debug file='':
