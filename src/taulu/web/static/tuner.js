@@ -38,6 +38,17 @@ function render({ model, el }) {
   let images = []; // [{ id, name, image }]
   const results = {}; // id -> { gen, points, rows, cols, seconds, error }
   const requested = {}; // id -> latest generation asked for
+  const startedAt = {}; // id -> when that request was sent
+  const isRunning = (id) => (requested[id] ?? -1) > (results[id]?.gen ?? -1);
+  const elapsed = (id) => Math.round((performance.now() - startedAt[id]) / 1000);
+
+  // big images take a while: show the running time so it does not look stuck
+  setInterval(() => {
+    const running = visibleIds().filter(isRunning);
+    if (!running.length) return;
+    running.forEach((id) => redrawImage(id));
+    renderStatus();
+  }, 1000);
   let generation = 0;
   const ui = {
     mode: "single",
@@ -68,6 +79,7 @@ function render({ model, el }) {
   async function segment(id) {
     const gen = generation;
     requested[id] = gen;
+    startedAt[id] = performance.now();
     redrawImage(id);
     let result;
     try {
@@ -249,11 +261,10 @@ function render({ model, el }) {
   function caption(id) {
     const im = images.find((i) => i.id === id);
     const r = results[id];
-    const running = (requested[id] ?? -1) > (r?.gen ?? -1);
     const parts = [h("span", { class: "name" }, im?.name ?? "")];
     if (r?.error) parts.push(h("span", { class: "error" }, r.error));
     else if (r?.points) parts.push(h("span", {}, `${r.rows} rows × ${r.cols} cols · ${r.seconds} s`));
-    if (running) parts.push(h("span", { class: "running" }, "running…"));
+    if (isRunning(id)) parts.push(h("span", { class: "running" }, `running… ${elapsed(id)} s`));
     return parts;
   }
 
@@ -521,7 +532,9 @@ function render({ model, el }) {
   }
 
   function renderStatus() {
-    const running = visibleIds().filter((id) => (requested[id] ?? -1) > (results[id]?.gen ?? -1)).length;
+    const runningIds = visibleIds().filter(isRunning);
+    const running = runningIds.length;
+    const longest = Math.max(0, ...runningIds.map(elapsed));
     fill(
       status,
       ui.closed
@@ -529,7 +542,7 @@ function render({ model, el }) {
         : h(
             "span",
             {},
-            running ? `segmenting ${running} image${running === 1 ? "" : "s"}… ` : "",
+            running ? `segmenting ${running} image${running === 1 ? "" : "s"}… ${longest} s ` : "",
             ui.message ?? "",
             ui.saved ? h("span", { class: "good" }, ` saved ${ui.saved}`) : "",
             !running && !ui.message && !ui.saved ? "Change a parameter to segment again. Hover a parameter name for when to change it." : "",
