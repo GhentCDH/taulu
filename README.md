@@ -50,6 +50,7 @@
 - **Auto row heights** detected from cross-correlation peaks
 - **TOML config** with JSON Schema for editor autocomplete
 - **Header annotator** in the browser or as a notebook widget, with suggested lines and live checks
+- **Parameter tuner** with sliders and a live segmentation preview of one image or a 3×3 grid
 - **Notebook cell viewer** for inspecting the result
 - **OpenCV debug view** for live parameter tuning
 
@@ -75,6 +76,8 @@ For the notebook tools (the annotator widget and `show_cells`), install the `not
 
 ```bash
 taulu annotate table.png -o header.png        # annotate the header in the browser
+taulu tune page_*.png -t header.png           # tune parameters, Save writes taulu.toml
+taulu table.png -c taulu.toml > grid.json
 taulu table.png -t header.png > grid.json
 taulu table.png -t header_left.png -t header_right.png --search-radius 80
 taulu table.png -c table.toml -o grid.json
@@ -132,6 +135,17 @@ For two-page (split) tables, see [`examples/example.py`](./examples/example.py).
 For a two-page table, give two outputs (`-o header_left.png -o header_right.png`, or a `Split` in Python) to annotate both headers in one session. Running the annotator again on the same output opens the saved annotation.
 
 ![Header annotator](./data/annotator.jpg)
+
+## Tuning the parameters
+
+`taulu tune page_01.png page_02.png -t header.png` (or `Taulu.tune(images, template_path=...)`) opens the tuner. Start from an existing config with `-c config.toml`. In a notebook, `Taulu.tune(...)` shows it as a widget.
+
+- **Images**: pass a few typical pages, or drop them on the page. **Single** shows one image; **Grid 3×3** shows up to nine, to check that the parameters work for all of them.
+- **Parameters**: each slider re-segments the visible images when you release it. Old grids stay dimmed until the new ones arrive. Hover a parameter for its description, and use ↺ to go back to the loaded value. For two-page tables, **L/R** gives a parameter a value per side.
+- **Layers** (single view): **Binary** and **Intersections** show the images the detector works on. Use them to tune `binarization_sensitivity`, `line_gap_fill`, `line_thickness` and `intersection_kernel_size`.
+- **Save** writes the config as TOML to `-o` (default `taulu.toml`), with only the values that differ from the defaults. **TOML** shows it. **Done** ends the session.
+
+Header alignment is cached per image, so a parameter change costs about 1 to 2 seconds per image. `detection_scale` below 1 makes it faster.
 
 ## Parameters
 

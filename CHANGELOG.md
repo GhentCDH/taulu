@@ -23,6 +23,18 @@ The file format is the same (`header.png` + `header.json`). New annotations
 also store `"source": {"image", "crop"}`, so they can be opened again for
 editing; older files load as before.
 
+### 🚀 Features
+
+- **Parameter tuner**: `taulu tune` / `Taulu.tune` opens a web UI (browser or
+  notebook widget) with sliders for the detection parameters and a live
+  segmentation preview of one image or a 3×3 grid. It shows the binary and
+  intersection images, supports per-side values for split tables, and saves
+  the result as TOML.
+- `TauluConfig.to_toml()` writes a config that `from_toml` reads back.
+- `Taulu.align()` and `segment_table(alignment=...)` reuse the header
+  alignment of an image across segmentations.
+- `TableDetector.stages()` returns the intermediate images of the detector.
+
 ## [3.0.0] - 2026-03-25
 
 ### 💥 Breaking Changes

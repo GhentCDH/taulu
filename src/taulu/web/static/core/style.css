@@ -14,6 +14,7 @@
   --selected: #dc2626;
   --warn: #b45309;
   --grid: #db2777;
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -30,6 +31,7 @@
     --selected: #f87171;
     --warn: #fbbf24;
     --grid: #f472b6;
+    color-scheme: dark;
   }
 }
 
