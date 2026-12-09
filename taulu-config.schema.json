@@ -247,12 +247,6 @@
       "title": "Smooth Iterations",
       "type": "integer"
     },
-    "smooth_degree": {
-      "default": 1,
-      "description": "Polynomial degree for smoothing regression (1 or 2).",
-      "title": "Smooth Degree",
-      "type": "integer"
-    },
     "growing_resets": {
       "$ref": "#/$defs/Splittable_int_",
       "default": 0,

@@ -64,7 +64,6 @@ PARAMS = [
     Param("smooth", "Smoothing", "bool"),
     Param("smooth_strength", "Smoothing", "float", 0, 1, 0.05),
     Param("smooth_iterations", "Smoothing", "int", 1, 10, 1),
-    Param("smooth_degree", "Smoothing", "int", 1, 2, 1),
     Param("detection_scale", "Speed", "float", 0.1, 1, 0.05),
     Param("matching_scale", "Speed", "float", 0.1, 1, 0.05),
     Param("feature_detector", "Speed", "choice", choices=["orb", "sift", "akaze"]),

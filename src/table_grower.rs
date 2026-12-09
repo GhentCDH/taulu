@@ -8,11 +8,10 @@ use pyo3::prelude::*;
 use rayon::prelude::*;
 
 use crate::edge_queue::EdgeQueue;
-#[allow(unused_imports)]
+#[cfg(feature = "debug-tools")]
 use crate::geom_util::evaluate_polynomial;
 use crate::geom_util::{
-    find_polynomial_intersection, gaussian_1d, linear_polynomial_least_squares, normalize,
-    region_aware_fit,
+    find_line_intersection, gaussian_1d, normalize, region_aware_fit,
 };
 use crate::traits::Xy;
 use crate::{Coord, Image, Point, Step};
@@ -631,10 +630,8 @@ impl TableGrower {
     ///
     /// - `strength`: blend factor per iteration (0.0 = no change, 1.0 = snap to prediction)
     /// - `iterations`: number of smoothing passes
-    /// - `degree`: polynomial degree for regression (1 = linear, 2 = quadratic)
-    #[pyo3(signature = (strength = 0.5, iterations = 1, degree = 1))]
-    fn smooth_grid(&mut self, strength: f32, iterations: usize, degree: usize) {
-        let degree = degree.clamp(1, 2);
+    #[pyo3(signature = (strength = 0.5, iterations = 1))]
+    fn smooth_grid(&mut self, strength: f32, iterations: usize) {
         let strength = strength.clamp(0.0, 1.0);
 
         for _ in 0..iterations {
@@ -644,7 +641,7 @@ impl TableGrower {
                 let mut new_row = Vec::with_capacity(row.len());
                 for (x, cell) in row.iter().enumerate() {
                     if let Some(current) = cell
-                        && let Some(extrapolated) = self.extrapolate_coord(Coord::new(x, y), degree)
+                        && let Some(extrapolated) = self.extrapolate_coord(Coord::new(x, y))
                     {
                         let smoothed = current * (1.0 - strength) + extrapolated * strength;
                         new_row.push(Some(smoothed));
@@ -1197,19 +1194,16 @@ impl TableGrower {
         count
     }
 
-    fn extrapolate_coord(&self, coord: Coord, degree: usize) -> Option<Point> {
+    fn extrapolate_coord(&self, coord: Coord) -> Option<Point> {
         // Prefer regression-based extrapolation when enough neighbours exist
         let neighbours_x = self.neighbour_points_x(coord);
         let neighbours_y = self.neighbour_points_y(coord);
 
-        if neighbours_y.len() > degree && neighbours_x.len() > degree {
+        if neighbours_y.len() > 1 && neighbours_x.len() > 1 {
             let region = self.get_region(coord);
-            if let Some(point) = self.intersect_regressions_region_aware(
-                &neighbours_x,
-                &neighbours_y,
-                degree,
-                &region,
-            ) {
+            if let Some(point) =
+                self.intersect_regressions_region_aware(&neighbours_x, &neighbours_y, &region)
+            {
                 return Some(point);
             }
         }
@@ -1251,7 +1245,7 @@ impl TableGrower {
             .filter(|&(_, nb_count, l_count)| nb_count > 0 || l_count > 0)?;
 
         let coord = best.0;
-        self.extrapolate_coord(coord, 1).map(|point| (coord, point))
+        self.extrapolate_coord(coord).map(|point| (coord, point))
     }
 
     /// Get a square region of size `look_distance` * 2 around the given coordinate
@@ -1354,16 +1348,15 @@ impl TableGrower {
         steps
     }
 
-    /// Given a set of horizontal and vertical points, fit polynomial regressions
-    /// of the given degree to each set, and find their intersection point.
+    /// Given a set of horizontal and vertical points, fit a line to each set
+    /// (helped by the surrounding region) and find their intersection point.
     fn intersect_regressions_region_aware(
         &self,
         horizontal_points: &[Point],
         vertical_points: &[Point],
-        degree: usize,
         region: &[Vec<Option<Point>>],
     ) -> Option<Point> {
-        if horizontal_points.len() < degree + 1 || vertical_points.len() < degree + 1 {
+        if horizontal_points.len() < 2 || vertical_points.len() < 2 {
             return None;
         }
 
@@ -1464,10 +1457,7 @@ impl TableGrower {
             vertical_points,
         );
 
-        let initial_y = horizontal_points.first()?.y() as f32;
-
-        let (x, y) =
-            find_polynomial_intersection(&horizontal_coeffs, &vertical_coeffs, degree, initial_y)?;
+        let (x, y) = find_line_intersection(&horizontal_coeffs, &vertical_coeffs)?;
 
         Some(Point(x.round() as i32, y.round() as i32))
     }
@@ -1516,46 +1506,6 @@ fn create_gaussian_weights(region_size: usize, distance_penalty: f64) -> Vec<Vec
     weights
 }
 
-/// Given a set of horizontal and vertical points, fit polynomial regressions
-/// of the given degree to each set, and find their intersection point.
-fn intersect_regressions(
-    horizontal_points: &[Point],
-    vertical_points: &[Point],
-    degree: usize,
-) -> Option<Point> {
-    if horizontal_points.len() < degree + 1 || vertical_points.len() < degree + 1 {
-        return None;
-    }
-
-    let horizontal_xs = horizontal_points
-        .iter()
-        .map(|p| p.x() as f32)
-        .collect::<Vec<_>>();
-    let horizontal_ys = horizontal_points
-        .iter()
-        .map(|p| p.y() as f32)
-        .collect::<Vec<_>>();
-    let vertical_xs = vertical_points
-        .iter()
-        .map(|p| p.x() as f32)
-        .collect::<Vec<_>>();
-    let vertical_ys = vertical_points
-        .iter()
-        .map(|p| p.y() as f32)
-        .collect::<Vec<_>>();
-
-    let horizontal_coeffs =
-        linear_polynomial_least_squares(degree, &horizontal_xs, &horizontal_ys).ok()?;
-    let vertical_coeffs =
-        linear_polynomial_least_squares(degree, &vertical_ys, &vertical_xs).ok()?;
-
-    let initial_y = horizontal_points.first()?.y() as f32;
-
-    let (x, y) =
-        find_polynomial_intersection(&horizontal_coeffs, &vertical_coeffs, degree, initial_y)?;
-
-    Some(Point(x.round() as i32, y.round() as i32))
-}
 
 fn find_best_corner_match_flat(
     cross_correlation: &Image,

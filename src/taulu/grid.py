@@ -578,7 +578,6 @@ class TableDetector:
         smooth: bool = False,
         smooth_strength: float = 0.5,
         smooth_iterations: int = 1,
-        smooth_degree: int = 1,
     ) -> "SegmentedTable":
         """
         Parse the image to a `SegmentedTable` structure that holds all of the
@@ -598,8 +597,7 @@ class TableDetector:
                 calculating the filtered image from scratch
             smooth (bool): if True, smooth the grid after detection
             smooth_strength (float): blend factor per smoothing iteration (0.0-1.0). Default: 0.5
-            smooth_iterations (int): number of smoothing passes. Default: 3
-            smooth_degree (int): polynomial degree for smoothing regression (1 or 2). Default: 1
+            smooth_iterations (int): number of smoothing passes. Default: 1
 
         Returns:
             a SegmentedTable object
@@ -756,7 +754,7 @@ class TableDetector:
             table_grower.grow_table(img_gray, filtered_gray)
 
         if smooth:
-            table_grower.smooth_grid(smooth_strength, smooth_iterations, smooth_degree)
+            table_grower.smooth_grid(smooth_strength, smooth_iterations)
         corners = table_grower.get_all_corners()
         logger.info(
             f"Table growth complete, found {len(corners)} rows and {len(corners[0])} columns"

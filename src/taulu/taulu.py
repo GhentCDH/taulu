@@ -98,7 +98,6 @@ class Taulu:
         smooth: bool = False,
         smooth_strength: float = 0.5,
         smooth_iterations: int = 1,
-        smooth_degree: int = 1,
         growing_resets: Splittable[int] = 0,
         reset_fraction: Splittable[float] = 0.5,
         feature_detector: Splittable[FeatureDetector] = "akaze",
@@ -128,7 +127,6 @@ class Taulu:
             smooth: Apply grid smoothing after detection. Default: False
             smooth_strength: Blend factor per smoothing iteration (0.0-1.0). Default: 0.5
             smooth_iterations: Number of smoothing passes. Default: 1
-            smooth_degree: Polynomial degree for smoothing regression (1 or 2). Default: 1
             growing_resets: Number of grid cuts during growing. Default: 0
             reset_fraction: Fraction of points to delete per cut. Default: 0.5
             feature_detector: Feature matching method for header alignment. One of "orb"
@@ -164,7 +162,6 @@ class Taulu:
         self._smooth = smooth
         self._smooth_strength = smooth_strength
         self._smooth_iterations = smooth_iterations
-        self._smooth_degree = smooth_degree
 
         if row_height_factor is None:
             row_height_factor = [1.0]
@@ -703,7 +700,6 @@ class Taulu:
             smooth=self._smooth,
             smooth_strength=self._smooth_strength,
             smooth_iterations=self._smooth_iterations,
-            smooth_degree=self._smooth_degree,
         )
         grid_time = perf_counter() - now
         logger.info(f"Grid detection took {grid_time:.2f} seconds")

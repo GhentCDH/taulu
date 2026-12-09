@@ -167,6 +167,7 @@ pub fn region_aware_fit(
     Ok(coeffs.into_raw_vec_and_offset().0)
 }
 
+#[cfg(any(test, feature = "debug-tools"))]
 pub fn evaluate_polynomial(coeffs: &[f32], input: f32) -> f32 {
     coeffs
         .iter()
@@ -196,111 +197,24 @@ pub fn max_eigenvalue_2d(matrix: &Array2<f32>) -> Option<f32> {
     Some(f32::midpoint(trace, discriminant.sqrt()))
 }
 
-/// Finds the intersection of two polynomial curves using Newton's method.
+/// Intersection of the line `y = h[0] + h[1] * x` with the line
+/// `x = v[0] + v[1] * y` (both as `[constant, slope]` coefficients).
 ///
-/// Given coefficients for a horizontal curve `y = h(x)` and a vertical curve `x = v(y)`,
-/// finds the point `(x, y)` where both equations are satisfied.
+/// Substituting `x` into the first equation gives
+/// `y = (h[0] + h[1] * v[0]) / (1 - h[1] * v[1])`.
 ///
-/// # Arguments
-///
-/// * `horizontal_coeffs` - Polynomial coefficients for `y = h(x)` (constant term first)
-/// * `vertical_coeffs` - Polynomial coefficients for `x = v(y)` (constant term first)
-/// * `degree` - Polynomial degree (1 for linear, 2 for quadratic)
-/// * `initial_y` - Starting y value for Newton iteration
-///
-/// # Returns
-///
-/// `Some((x, y))` if convergence is achieved, `None` otherwise.
-///
-/// # Algorithm
-///
-/// Substitutes `x = v(y)` into `y = h(x)` to get `y = h(v(y))`, then solves
-/// `y - h(v(y)) = 0` using Newton's method.
-///
-/// # Examples
-///
-/// ```ignore
-/// // Two linear polynomials: y = 2 (horizontal line) and x = 3 (vertical line)
-/// // h(x) = 2, so coefficients are [2.0, 0.0]
-/// // v(y) = 3, so coefficients are [3.0, 0.0]
-/// let h_coeffs = [2.0, 0.0];
-/// let v_coeffs = [3.0, 0.0];
-/// let result = find_polynomial_intersection(&h_coeffs, &v_coeffs, 1, 0.0);
-/// assert!(result.is_some());
-/// let (x, y) = result.unwrap();
-/// assert!((x - 3.0).abs() < 1e-5);
-/// assert!((y - 2.0).abs() < 1e-5);
-/// ```
-pub fn find_polynomial_intersection(
-    horizontal_coeffs: &[f32],
-    vertical_coeffs: &[f32],
-    degree: usize,
-    initial_y: f32,
-) -> Option<(f32, f32)> {
-    let ho = horizontal_coeffs;
-    let ve = vertical_coeffs;
+/// Returns `None` when the lines are (nearly) parallel or the coefficients are
+/// not two values each.
+pub fn find_line_intersection(horizontal: &[f32], vertical: &[f32]) -> Option<(f32, f32)> {
+    let &[h0, h1] = horizontal else { return None };
+    let &[v0, v1] = vertical else { return None };
 
-    // Build the composed polynomial h(v(y)) - y and its derivative
-    // For degree 1: h(x) = ho[0] + ho[1]*x, v(y) = ve[0] + ve[1]*y
-    //   h(v(y)) = ho[0] + ho[1]*(ve[0] + ve[1]*y) = (ho[0] + ho[1]*ve[0]) + ho[1]*ve[1]*y
-    //   h(v(y)) - y = (ho[0] + ho[1]*ve[0]) + (ho[1]*ve[1] - 1)*y
-    // For degree 2: more complex composition
-    let (h, h_derivative) = match degree {
-        1 => {
-            let h = vec![ho[0] + ho[1] * ve[0], ho[1] * ve[1] - 1.0];
-            let h_derivative = vec![ho[1] * ve[1] - 1.0];
-            (h, h_derivative)
-        }
-        2 => {
-            let h = vec![
-                ho[0] + ho[1] * ve[0] + ho[2] * ve[0] * ve[0],
-                ho[1] * ve[1] + 2.0 * ho[2] * ve[0] * ve[1] - 1.0,
-                ho[1] * ve[2] + 2.0 * ho[2] * ve[0] * ve[2] + ho[2] * ve[1] * ve[1],
-                2.0 * ho[2] * ve[1] * ve[2],
-                ho[2] * ve[2] * ve[2],
-            ];
-            let h_derivative = vec![
-                ho[1] * ve[1] + 2.0 * ho[2] * ve[0] * ve[1] - 1.0,
-                2.0 * ho[1] * ve[2] + 4.0 * ho[2] * ve[0] * ve[2] + 2.0 * ho[2] * ve[1] * ve[1],
-                6.0 * ho[2] * ve[1] * ve[2],
-                4.0 * ho[2] * ve[2] * ve[2],
-            ];
-            (h, h_derivative)
-        }
-        _ => {
-            return None;
-        }
-    };
-
-    let mut y = initial_y;
-
-    // Newton's method iteration
-    for _ in 0..20 {
-        let h_y = evaluate_polynomial(&h, y);
-        let h_der_y = evaluate_polynomial(&h_derivative, y);
-
-        if h_der_y.abs() < 1e-12 {
-            return None;
-        }
-
-        let new_y = y - h_y / h_der_y;
-
-        let dist = (y - new_y).abs();
-
-        if dist < 1e-6 {
-            let x = evaluate_polynomial(vertical_coeffs, new_y);
-            return Some((x, new_y));
-        }
-
-        if !dist.is_finite() {
-            return None;
-        }
-
-        y = new_y;
+    let denominator = 1.0 - h1 * v1;
+    if denominator.abs() < 1e-12 {
+        return None;
     }
-
-    // Did not converge
-    None
+    let y = (h0 + h1 * v0) / denominator;
+    Some((v0 + v1 * y, y))
 }
 
 #[cfg(test)]
@@ -376,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn test_find_polynomial_intersection_linear() {
+    fn test_find_line_intersection_axis_aligned() {
         // Two perpendicular lines:
         // Horizontal: y = 10 (constant, so y = 10 for all x)
         // Vertical: x = 20 (constant, so x = 20 for all y)
@@ -387,7 +301,7 @@ mod tests {
         // x = v(y) = 20 -> coeffs [20, 0]
         let vertical_coeffs = vec![20.0, 0.0];
 
-        let result = find_polynomial_intersection(&horizontal_coeffs, &vertical_coeffs, 1, 0.0);
+        let result = find_line_intersection(&horizontal_coeffs, &vertical_coeffs);
         assert!(result.is_some());
 
         let (x, y) = result.expect("");
@@ -396,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn test_find_polynomial_intersection_sloped_lines() {
+    fn test_find_line_intersection_sloped() {
         // Horizontal line: y = 0.5 * x + 5 (slope 0.5, intercept 5)
         // At x = 10, y = 10
         let horizontal_coeffs = vec![5.0, 0.5];
@@ -406,7 +320,7 @@ mod tests {
         let vertical_coeffs = vec![15.0, -0.5];
 
         // They should intersect at (10, 10)
-        let result = find_polynomial_intersection(&horizontal_coeffs, &vertical_coeffs, 1, 5.0);
+        let result = find_line_intersection(&horizontal_coeffs, &vertical_coeffs);
         assert!(result.is_some());
 
         let (x, y) = result.expect("");
@@ -415,11 +329,13 @@ mod tests {
     }
 
     #[test]
-    fn test_find_polynomial_intersection_unsupported_degree() {
-        let horizontal_coeffs = vec![1.0, 2.0, 3.0, 4.0]; // degree 3
-        let vertical_coeffs = vec![1.0, 2.0, 3.0, 4.0];
+    fn test_find_line_intersection_parallel() {
+        // y = x and x = y are the same line, so there is no single intersection
+        assert!(find_line_intersection(&[0.0, 1.0], &[0.0, 1.0]).is_none());
+    }
 
-        let result = find_polynomial_intersection(&horizontal_coeffs, &vertical_coeffs, 3, 0.0);
-        assert!(result.is_none());
+    #[test]
+    fn test_find_line_intersection_needs_two_coefficients() {
+        assert!(find_line_intersection(&[1.0, 2.0, 3.0], &[1.0, 2.0]).is_none());
     }
 }

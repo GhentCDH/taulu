@@ -125,10 +125,6 @@ class TauluConfig(BaseModel):
         default=1,
         description="Number of smoothing passes.",
     )
-    smooth_degree: int = Field(
-        default=1,
-        description="Polynomial degree for smoothing regression (1 or 2).",
-    )
     growing_resets: Splittable[int] = Field(
         default=0,
         description="Number of grid resets during growing.",
