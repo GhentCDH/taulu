@@ -1,3 +1,28 @@
+## [unreleased]
+
+### 💥 Breaking Changes
+
+#### New header annotator
+
+`Taulu.annotate` now opens a web annotator: in the browser from a script or
+with `taulu annotate`, and as an anywidget widget in a notebook (install
+`taulu[notebook]`). It suggests the header rules, warns about missing or
+doubtful lines, can test the segmentation, and annotates both headers of a
+split table in one session (pass a `Split` of output paths).
+
+The OpenCV window and the matplotlib notebook annotator are removed:
+
+| Removed                                   | Use instead                                    |
+| ----------------------------------------- | ---------------------------------------------- |
+| `TableTemplate.annotate_image(img, crop)` | `Taulu.annotate(img, "header.png")`            |
+| `TableTemplate.annotate_image_notebook`   | `Taulu.annotate(...)` in a notebook (widget)   |
+| `AnnotationSession` (`.result`, `.save`)  | the widget's `.done` / `.result`; Save writes the files |
+| `backend="gui"`                           | `backend="browser"` (`"gui"` still works)      |
+
+The file format is the same (`header.png` + `header.json`). New annotations
+also store `"source": {"image", "crop"}`, so they can be opened again for
+editing; older files load as before.
+
 ## [3.0.0] - 2026-03-25
 
 ### 💥 Breaking Changes

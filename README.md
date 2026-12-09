@@ -49,7 +49,8 @@
 - **Two-page tables** via `Split` — different headers and parameters per side
 - **Auto row heights** detected from cross-correlation peaks
 - **TOML config** with JSON Schema for editor autocomplete
-- **Notebook UI** for header annotation and cell inspection (matplotlib + ipywidgets)
+- **Header annotator** in the browser or as a notebook widget, with suggested lines and a segmentation preview
+- **Notebook cell viewer** for inspecting the result
 - **OpenCV debug view** for live parameter tuning
 
 ## Data Requirements
@@ -68,11 +69,12 @@ pip install taulu
 uv add taulu
 ```
 
-For the interactive notebook tools (`show_cells`, `annotate` in Jupyter), install the `notebook` extra: `pip install taulu[notebook]`.
+For the notebook tools (the annotator widget and `show_cells`), install the `notebook` extra: `pip install taulu[notebook]`.
 
 ## Command line
 
 ```bash
+taulu annotate table.png -o header.png        # annotate the header in the browser
 taulu table.png -t header.png > grid.json
 taulu table.png -t header_left.png -t header_right.png --search-radius 80
 taulu table.png -c table.toml -o grid.json
@@ -100,7 +102,7 @@ In a TOML config, set `intersection_model = "model.pth"`.
 ```python
 from taulu import Taulu
 
-Taulu.annotate("table.png", "header.png")          # one-time, interactive
+Taulu.annotate("table.png", "header.png")          # one-time, opens the annotator
 taulu = Taulu("header.png")
 grid = taulu.segment_table("table.png")
 grid.show_cells("table.png")                        # click cells to inspect
@@ -119,9 +121,18 @@ For two-page (split) tables, see [`examples/example.py`](./examples/example.py).
 | `TableDetector`   | Find rule intersections (binarization → morphology → cross-kernel) |
 | `SegmentedTable`  | Output grid: cell lookups, cropping, persistence                   |
 
-Annotation is two clicks per line:
+## Annotating the header
 
-![Header annotation](./data/header_annotation.png)
+`taulu annotate table.png -o header.png` (or `Taulu.annotate(...)`) opens the annotator in your browser. In a Jupyter notebook, `Taulu.annotate(...)` shows it as a widget.
+
+1. **Crop**: drag a rectangle around the header, then press Enter.
+2. **Lines**: Taulu suggests the rules it finds (dashed). Press `A` to accept all of them, click one to accept it, drag to draw a missing line, select a line and press Delete to remove it. You need every vertical rule that continues into the table body, plus the top and bottom rule of the header. The panel warns about missing or doubtful lines.
+3. **Test**: segment the image with the annotation and check the grid.
+4. **Save**: writes `header.png` and `header.json`.
+
+For a two-page table, give two outputs (`-o header_left.png -o header_right.png`, or a `Split` in Python) to annotate both headers in one session. Running the annotator again on the same output opens the saved annotation.
+
+![Header annotator](./data/annotator.jpg)
 
 ## Parameters
 
