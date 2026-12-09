@@ -110,11 +110,16 @@ class _Handler(BaseHTTPRequestHandler):
         self._json(HTTPStatus.OK, {"result": result})
 
 
+def _print_url(url: str):
+    # flush: the URL must show at once, also when stdout is a pipe or file
+    print(f"taulu: open {url}", flush=True)
+
+
 def serve(
     app: WebApp,
     port: int = 0,
     open_browser: bool = True,
-    announce: Callable[[str], None] = print,
+    announce: Callable[[str], None] = _print_url,
 ) -> Any:
     """
     Serve `app` until it calls `finish` (or Ctrl+C), then return its result.

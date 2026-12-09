@@ -14,6 +14,11 @@ files next to them::
 
     taulu train table_01.png table_02.png -o model.pth
 
+Annotate the header(s) in the browser::
+
+    taulu annotate table.png -o header.png
+    taulu annotate table.png -o header_left.png -o header_right.png
+
 Options given on the command line override values from the TOML config.
 Numeric options apply to both sides of a split table; use a TOML config for
 per-side values.
@@ -286,6 +291,45 @@ def train(
         augment=augment,
         device=device,
     )
+
+
+@app.command()
+def annotate(
+    image: Annotated[Path, typer.Argument(help="Table image with a clear header.")],
+    output: Annotated[
+        list[Path],
+        typer.Option(
+            "-o",
+            "--output",
+            help="Header image to write (.json goes next to it). Give it twice (left, right) for split tables.",
+        ),
+    ],
+    open_browser: Annotated[
+        bool,
+        typer.Option("--open/--no-open", help="Open the annotator in the browser."),
+    ] = True,
+    port: Annotated[
+        int, typer.Option(help="Port on 127.0.0.1, 0 picks a free one.")
+    ] = 0,
+):
+    """
+    Annotate the table header(s) in a web page.
+
+    Crop the header, accept or draw its rules, test the segmentation and save.
+    Running it again on the same output opens the saved annotation.
+    """
+    from .error import TauluException
+    from .taulu import Taulu
+
+    target = _one_or_split(output, "--output")
+    try:
+        result = Taulu.annotate(
+            image, target, backend="browser", open_browser=open_browser, port=port
+        )
+    except TauluException as e:
+        raise _fail(e.message) from e
+    if result is None:
+        raise _fail("cancelled, nothing saved")
 
 
 def main(argv: list[str] | None = None):
