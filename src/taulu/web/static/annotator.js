@@ -405,13 +405,14 @@ function render({ model, el }) {
   function renderChrome() {
     const current = header();
     const preview = current && ui.preview[current.name];
+    // only flag known problems: the checks cannot confirm that nothing is missing
     const tabs = state.headers.map((hd, i) => {
-      const ok = ui.preview[hd.name] && ui.preview[hd.name].warnings.length === 0 && hd.crop;
+      const warned = hd.crop && ui.preview[hd.name]?.warnings.length > 0;
       return h(
         "button",
         { class: `tab${i === state.active ? " active" : ""}`, onclick: () => switchHeader(i), title: hd.output },
         `${i + 1} ${hd.name}`,
-        ok ? h("span", { class: "ok" }, " ✓") : null,
+        warned ? h("span", { class: "warn-mark", title: "this header has warnings" }, " !") : null,
       );
     });
 
@@ -452,7 +453,7 @@ function render({ model, el }) {
             h("div", { class: "stats" }, `${preview.cols} columns · ${current.rules.length} lines`),
             preview.warnings.length
               ? h("ul", { class: "warnings" }, ...preview.warnings.map((w) => h("li", {}, w)))
-              : h("div", { class: "good" }, "Looks good"),
+              : null,
           )
         : null,
       ui.error ? h("div", { class: "section error" }, ui.error) : null,

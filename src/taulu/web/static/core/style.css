@@ -149,9 +149,17 @@ body.taulu-page #app {
   text-decoration: underline;
 }
 
-.taulu .ok,
 .taulu .good {
   color: var(--rule);
+}
+
+.taulu .warn-mark {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.taulu button.active .warn-mark {
+  color: inherit;
 }
 
 .taulu .main {

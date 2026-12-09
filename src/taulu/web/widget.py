@@ -45,6 +45,14 @@ class WebAppWidget(anywidget.AnyWidget):
             reply["error"] = f"{type(e).__name__}: {e}"
         self.send(reply)
 
+    def __repr__(self) -> str:
+        # notebooks show this text only when they cannot render the widget
+        return (
+            f"<{self.app.title} widget: the notebook could not show it. "
+            "The frontend needs the anywidget and jupyter-widgets extensions; "
+            "run Jupyter from the environment where taulu[notebook] is installed.>"
+        )
+
     @property
     def done(self) -> bool:
         """True once the user saved (or cancelled) in the widget."""
@@ -61,6 +69,6 @@ def make_widget(app: WebApp) -> WebAppWidget:
     widget_class = type(
         f"{type(app).__name__}Widget",
         (WebAppWidget,),
-        {"_esm": bundle(app.script), "_css": stylesheet()},
+        {"_esm": bundle(app.script), "_css": stylesheet(), "__module__": __name__},
     )
     return widget_class(app)
