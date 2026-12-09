@@ -20,13 +20,18 @@ fn image_cost(img: &Image, p: Point) -> Option<u32> {
     )
 }
 
+/// Cost of a straight A* step, before the image cost is added.
+pub const STRAIGHT_STEP_COST: u32 = 4 * 10;
+/// Cost of a diagonal (or sideways) A* step, before the image cost is added.
+pub const DIAGONAL_STEP_COST: u32 = 4 * 14;
+
 fn step_cost(x: i32, y: i32, nx: i32, ny: i32, dir: &Direction) -> u32 {
     let dx = (x - nx).abs();
     let dy = (y - ny).abs();
     if (dx != 0 && dy != 0) || dir.perpendicular(dx, dy) {
-        14
+        DIAGONAL_STEP_COST
     } else {
-        10
+        STRAIGHT_STEP_COST
     }
 }
 
@@ -95,7 +100,7 @@ impl Point {
             .map(|offset| {
                 let n = &self + offset;
                 image_cost(img, n).map(|icost| {
-                    let cost = icost + 4 * step_cost(x, y, n.x(), n.y(), dir);
+                    let cost = icost + step_cost(x, y, n.x(), n.y(), dir);
                     (n, cost)
                 })
             })

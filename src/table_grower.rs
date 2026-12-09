@@ -14,6 +14,7 @@ use crate::geom_util::{
     find_line_intersection, gaussian_1d, normalize, region_aware_fit,
 };
 use crate::traits::Xy;
+use crate::point::{DIAGONAL_STEP_COST, STRAIGHT_STEP_COST};
 use crate::{Coord, Image, Point, Step};
 
 #[cfg(feature = "debug-tools")]
@@ -528,97 +529,19 @@ impl TableGrower {
         self.grow_threshold = value;
     }
 
-    /// Grow a full table given the current state of the ``TableGrower``
+    /// Grow a full table given the current state of the ``TableGrower``.
+    ///
+    /// Runs without the GIL, so other Python threads (e.g. a web UI serving
+    /// requests, or segmentations of other images) keep running.
     fn grow_table(
         &mut self,
         table_image: PyReadonlyArray2<'_, u8>,
         cross_correlation: PyReadonlyArray2<'_, u8>,
         py: Python,
     ) -> PyResult<()> {
-        let mut threshold = self.grow_threshold;
-
-        assert!(threshold <= 1.0, "threshold should be <= 1.0");
-        assert!(threshold >= 0.0, "threshold should be >= 0.0");
-
-        let original_threshold = threshold;
         let table = table_image.as_array();
         let cross = cross_correlation.as_array();
-
-        #[cfg(feature = "debug-tools")]
-        self.log_images(&table, &cross);
-
-        // First grow all points with the initial threshold
-        while self
-            .grow_point_internal(&table, &cross, threshold)
-            .is_some()
-        {
-            #[cfg(feature = "debug-tools")]
-            self.log_state();
-            py.check_signals()?;
-        }
-
-        let mut loops_without_change = 0;
-        let mut cuts = 0;
-
-        // if the table hasn't been completed this way, extrapolate corners
-        while !self.is_table_complete() || cuts < self.cuts {
-            loops_without_change += 1;
-
-            if loops_without_change > 50 {
-                break;
-            }
-
-            if cuts < self.cuts
-                && !self.is_empty()
-                && self.len() >= self.min_row_count * self.columns
-            {
-                self.cut();
-                cuts += 1;
-            }
-
-            py.check_signals()?;
-
-            if let Some((coord, point)) = self.extrapolate_one_internal() {
-                self.add_corner(&table, &cross, point, coord);
-
-                #[cfg(feature = "debug-tools")]
-                self.log_state();
-
-                loops_without_change = 0;
-                let mut grown = false;
-
-                while self
-                    .grow_point_internal(&table, &cross, threshold)
-                    .is_some()
-                {
-                    #[cfg(feature = "debug-tools")]
-                    self.log_state();
-
-                    grown = true;
-                    // increase the threshold
-                    threshold = (0.1 + 0.9 * threshold).min(original_threshold);
-                }
-
-                if !grown {
-                    threshold *= 0.9;
-                }
-            } else {
-                // couldn't extrapolate a corner, grow a new corner with a lowered threshold
-                threshold *= 0.9;
-
-                if self
-                    .grow_point_internal(&table, &cross, threshold)
-                    .is_some()
-                {
-                    #[cfg(feature = "debug-tools")]
-                    self.log_state();
-
-                    loops_without_change = 0;
-                }
-            }
-        }
-
-        Ok(())
+        py.detach(|| self.grow_table_without_gil(&table, &cross))
     }
 
     /// Iteratively smooth the grid by blending each point toward its
@@ -659,7 +582,88 @@ impl TableGrower {
     }
 }
 
+/// Check for Ctrl+C from code that runs without the GIL.
+fn check_signals() -> PyResult<()> {
+    Python::attach(|py| py.check_signals())
+}
+
 impl TableGrower {
+    fn grow_table_without_gil(&mut self, table: &Image, cross: &Image) -> PyResult<()> {
+        let mut threshold = self.grow_threshold;
+
+        assert!(threshold <= 1.0, "threshold should be <= 1.0");
+        assert!(threshold >= 0.0, "threshold should be >= 0.0");
+
+        let original_threshold = threshold;
+
+        #[cfg(feature = "debug-tools")]
+        self.log_images(table, cross);
+
+        // First grow all points with the initial threshold
+        while self.grow_point_internal(table, cross, threshold).is_some() {
+            #[cfg(feature = "debug-tools")]
+            self.log_state();
+            check_signals()?;
+        }
+
+        let mut loops_without_change = 0;
+        let mut cuts = 0;
+
+        // if the table hasn't been completed this way, extrapolate corners
+        while !self.is_table_complete() || cuts < self.cuts {
+            loops_without_change += 1;
+
+            if loops_without_change > 50 {
+                break;
+            }
+
+            if cuts < self.cuts
+                && !self.is_empty()
+                && self.len() >= self.min_row_count * self.columns
+            {
+                self.cut();
+                cuts += 1;
+            }
+
+            check_signals()?;
+
+            if let Some((coord, point)) = self.extrapolate_one_internal() {
+                self.add_corner(table, cross, point, coord);
+
+                #[cfg(feature = "debug-tools")]
+                self.log_state();
+
+                loops_without_change = 0;
+                let mut grown = false;
+
+                while self.grow_point_internal(table, cross, threshold).is_some() {
+                    #[cfg(feature = "debug-tools")]
+                    self.log_state();
+
+                    grown = true;
+                    // increase the threshold
+                    threshold = (0.1 + 0.9 * threshold).min(original_threshold);
+                }
+
+                if !grown {
+                    threshold *= 0.9;
+                }
+            } else {
+                // couldn't extrapolate a corner, grow a new corner with a lowered threshold
+                threshold *= 0.9;
+
+                if self.grow_point_internal(table, cross, threshold).is_some() {
+                    #[cfg(feature = "debug-tools")]
+                    self.log_state();
+
+                    loops_without_change = 0;
+                }
+            }
+        }
+
+        Ok(())
+    }
+
     /// Grow a grid of points starting from start and growing according to the given
     /// column widths and row heights. The `table_image` is used to guide the growth
     /// using the `cross_correlation` image to find the best positions for the grid points.
@@ -857,39 +861,28 @@ impl TableGrower {
             return Some((point, confidence));
         }
 
-        let goals = match step {
-            Step::Right => (0..(self.search_region * 2) as i32)
-                .map(|i| estimated_new_point + Point(0, i - self.search_region as i32))
-                .filter(|p| p.within((0, 0, width as i32, height as i32)))
-                .collect(),
-            Step::Down => (0..(self.search_region * 2) as i32)
-                .map(|i| estimated_new_point + Point(i - self.search_region as i32, 0))
-                .filter(|p| p.within((0, 0, width as i32, height as i32)))
-                .collect::<Vec<_>>(),
-            Step::Left => (0..(self.search_region * 2) as i32)
-                .map(|i| estimated_new_point + Point(0, i - self.search_region as i32))
-                .filter(|p| p.within((0, 0, width as i32, height as i32)))
-                .collect::<Vec<_>>(),
-            Step::Up => (0..(self.search_region * 2) as i32)
-                .map(|i| estimated_new_point + Point(i - self.search_region as i32, 0))
-                .filter(|p| p.within((0, 0, width as i32, height as i32)))
-                .collect::<Vec<_>>(),
-        };
-
+        let goal = GoalLine::new(
+            step,
+            estimated_new_point,
+            self.search_region as i32,
+            width as i32,
+            height as i32,
+        )?;
         let direction = step.into();
 
-        if goals.is_empty() {
-            return None;
-        }
-
         #[cfg(feature = "debug-tools")]
-        self.log_astar_goals(&goals, &format!("{}_{}", coord.x(), coord.y()));
+        self.log_astar_goals(&goal.points(), &format!("{}_{}", coord.x(), coord.y()));
 
         let path: Vec<(i32, i32)> = astar::<crate::Point, u32, _, _, _, _>(
             &current_point,
-            |p| p.successors(&direction, table_image).unwrap_or_default(),
-            |p| p.min_distance(&goals),
-            |p| p.at_goal(&goals),
+            |p| {
+                let mut next = p.successors(&direction, table_image).unwrap_or_default();
+                // points that can no longer reach the goal line are dead ends
+                next.retain(|(n, _)| goal.reachable(*n));
+                next
+            },
+            |p| goal.heuristic(*p),
+            |p| goal.contains(*p),
         )
         .map(|r| r.0.into_iter().map(Into::into).collect())?;
 
@@ -1582,9 +1575,164 @@ fn find_best_corner_match_flat(
     ))
 }
 
+/// The goals of an A* search in the grower: the points on a line across the
+/// step direction, at the expected position of the next corner.
+///
+/// The grower searches with strict moves, so every step advances exactly one
+/// pixel toward this line. That gives an exact lower bound on the remaining
+/// cost and lets the search drop points that can no longer reach the line.
+struct GoalLine {
+    step: Step,
+    /// x of the line for a left/right step, y for an up/down step
+    target: i32,
+    /// inclusive range of the goals across the step direction
+    low: i32,
+    high: i32,
+}
+
+impl GoalLine {
+    /// The goals within `radius` of `estimate`, inside a `width` x `height`
+    /// image; `None` if no goal lies inside the image.
+    fn new(step: Step, estimate: Point, radius: i32, width: i32, height: i32) -> Option<Self> {
+        let (target, across, main_len, across_len) = match step {
+            Step::Right | Step::Left => (estimate.x(), estimate.y(), width, height),
+            Step::Down | Step::Up => (estimate.y(), estimate.x(), height, width),
+        };
+        let low = (across - radius).max(0);
+        let high = (across + radius - 1).min(across_len - 1);
+        ((0..main_len).contains(&target) && low <= high).then_some(Self {
+            step,
+            target,
+            low,
+            high,
+        })
+    }
+
+    /// (steps left to the line, position across the step direction)
+    fn split(&self, p: Point) -> (i32, i32) {
+        match self.step {
+            Step::Right => (self.target - p.x(), p.y()),
+            Step::Left => (p.x() - self.target, p.y()),
+            Step::Down => (self.target - p.y(), p.x()),
+            Step::Up => (p.y() - self.target, p.x()),
+        }
+    }
+
+    /// How far `across` lies outside the goal range.
+    fn outside(&self, across: i32) -> i32 {
+        (self.low - across).max(across - self.high).max(0)
+    }
+
+    fn contains(&self, p: Point) -> bool {
+        let (left, across) = self.split(p);
+        left == 0 && self.outside(across) == 0
+    }
+
+    /// Whether the line can still be reached: each step moves at most one
+    /// pixel across, so the range must be within the steps left.
+    fn reachable(&self, p: Point) -> bool {
+        let (left, across) = self.split(p);
+        left >= 0 && self.outside(across) <= left
+    }
+
+    /// Lower bound on the cost to the line: every step costs at least a
+    /// straight step, and getting back into range takes diagonal steps.
+    fn heuristic(&self, p: Point) -> u32 {
+        let (left, across) = self.split(p);
+        left.max(0).unsigned_abs() * STRAIGHT_STEP_COST
+            + self.outside(across).unsigned_abs() * (DIAGONAL_STEP_COST - STRAIGHT_STEP_COST)
+    }
+
+    #[cfg(feature = "debug-tools")]
+    fn points(&self) -> Vec<Point> {
+        (self.low..=self.high)
+            .map(|across| match self.step {
+                Step::Right | Step::Left => Point(self.target, across),
+                Step::Down | Step::Up => Point(across, self.target),
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A* cost from `start` to the goal line, the old way (list of goals,
+    /// plain distance heuristic, no pruning) and the new way (`GoalLine`).
+    fn goal_search_costs(img: &Image, start: Point, step: Step, estimate: Point) -> (u32, u32) {
+        let (h, w) = (img.shape()[0] as i32, img.shape()[1] as i32);
+        let radius = 6;
+        let direction: crate::Direction = step.into();
+
+        let across = match step {
+            Step::Right | Step::Left => Point(0, 1),
+            Step::Down | Step::Up => Point(1, 0),
+        };
+        let goals: Vec<Point> = (-radius..radius)
+            .map(|i| estimate + Point(across.0 * i, across.1 * i))
+            .filter(|p| p.within((0, 0, w, h)))
+            .collect();
+        let old = astar(
+            &start,
+            |p| p.successors(&direction, img).unwrap_or_default(),
+            |p| p.min_distance(&goals),
+            |p| p.at_goal(&goals),
+        )
+        .expect("old search finds a path")
+        .1;
+
+        let goal = GoalLine::new(step, estimate, radius, w, h).expect("goal inside the image");
+        let new = astar(
+            &start,
+            |p| {
+                let mut next = p.successors(&direction, img).unwrap_or_default();
+                next.retain(|(n, _)| goal.reachable(*n));
+                next
+            },
+            |p| goal.heuristic(*p),
+            |p| goal.contains(*p),
+        )
+        .expect("new search finds a path")
+        .1;
+        (old, new)
+    }
+
+    #[test]
+    fn goal_line_search_finds_the_same_cost_as_the_old_search() {
+        // a deterministic noisy image, so the paths have to bend
+        let img = numpy::ndarray::Array2::from_shape_fn((60, 60), |(y, x)| {
+            ((x * 73 + y * 151 + x * y * 7) % 256) as u8
+        });
+        let view = img.view();
+        let center = Point(30, 30);
+        for (step, estimate) in [
+            (Step::Right, Point(52, 36)),
+            (Step::Left, Point(8, 25)),
+            (Step::Down, Point(35, 52)),
+            (Step::Up, Point(26, 7)),
+        ] {
+            let (old, new) = goal_search_costs(&view, center, step, estimate);
+            assert_eq!(old, new, "different cost for {step:?}");
+        }
+    }
+
+    #[test]
+    fn goal_line_bounds() {
+        let goal = GoalLine::new(Step::Right, Point(20, 10), 3, 100, 100).expect("inside");
+        assert!(goal.contains(Point(20, 7)) && goal.contains(Point(20, 12)));
+        assert!(!goal.contains(Point(20, 13)) && !goal.contains(Point(19, 10)));
+        // 5 steps left, 4 rows out of range: still reachable with diagonals
+        assert!(goal.reachable(Point(15, 16)));
+        assert!(!goal.reachable(Point(15, 18)));
+        assert!(!goal.reachable(Point(21, 10)));
+        assert_eq!(
+            goal.heuristic(Point(15, 16)),
+            5 * STRAIGHT_STEP_COST + 4 * (DIAGONAL_STEP_COST - STRAIGHT_STEP_COST)
+        );
+        assert!(GoalLine::new(Step::Right, Point(200, 10), 3, 100, 100).is_none());
+    }
+
     fn create_test_table_grower() -> TableGrower {
         let mut corners = vec![vec![None; 4]; 3];
 
