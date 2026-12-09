@@ -192,3 +192,11 @@ def test_tune_notebook_backend(tmp_path):
     )
     assert widget.app.script == "tuner"
     assert widget.result is None
+
+
+@needs_table
+def test_header_not_found_is_a_clear_error(tmp_path):
+    result = _app(tmp_path).segment(
+        {"id": "0", "generation": 1, "values": {"matching_scale": 0.1}}
+    )
+    assert "could not find the header" in result["error"]

@@ -325,8 +325,19 @@ class TemplateMatcher:
             )
             imu.show(final_img_filtered, title="matches", window=window)
 
-        # Find homography
+        # a homography needs at least 4 matched points
+        if len(points1) < 4:
+            raise TauluException(
+                f"could not find the header in the image ({len(points1)} feature "
+                "matches, need 4); try a higher matching_scale or another "
+                "feature_detector"
+            )
         h, _ = cv.findHomography(points1, points2, cv.RANSAC)
+        if h is None:
+            raise TauluException(
+                "could not find the header in the image; try a higher "
+                "matching_scale or another feature_detector"
+            )
 
         return self._unscale_homography(h)
 
