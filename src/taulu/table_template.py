@@ -209,15 +209,20 @@ class TableTemplate(TableIndexer):
         )
 
     @log_calls(level=logging.DEBUG)
-    def save(self, path: PathLike[str]):
+    def save(self, path: PathLike[str] | str, source: dict | None = None):
         """
         Save the TableTemplate as JSON.
 
         Args:
             path: Destination JSON file path.
+            source: Optional `{"image": <path>, "crop": [x, y, w, h]}`: the
+                image the header was cropped from, so the annotator can open
+                the annotation again. `from_saved` ignores it.
         """
 
-        data = {"rules": [r.to_dict() for r in self._rules]}
+        data: dict = {"rules": [r.to_dict() for r in self._rules]}
+        if source is not None:
+            data["source"] = source
 
         with open(path, "w") as f:
             json.dump(data, f)
