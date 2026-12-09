@@ -358,28 +358,38 @@ class TableDetector:
             MatLike: the filtered image, with high values (whiter pixels) at intersections of horizontal and vertical rules
         """
 
+        stages = self.stages(img)
+
+        for title, key in (("thresholded", "binary"), ("dilated", "dilated")):
+            if visual:
+                imu.show(stages[key], title=title)
+            if visual_notebook:
+                imu.show_notebook(stages[key], title=title)
+
+        return stages["intersections"]
+
+    def stages(self, img: MatLike) -> dict[str, MatLike]:
+        """
+        The intermediate images of `apply`, for inspecting the parameters.
+
+        Returns:
+            `binary` (after Sauvola thresholding, depends on
+            `binarization_sensitivity`), `dilated` (after gap filling,
+            `line_gap_fill`) and `intersections` (the cross-kernel response,
+            `intersection_kernel_size` and `line_thickness`).
+        """
         if img is None or img.size == 0:
             raise ValueError("Input image is empty or None")
 
         binary = imu.sauvola(
             img, k=self._binarization_sensitivity, window_size=self._binarization_window
         )
-
-        if visual:
-            imu.show(binary, title="thresholded")
-        if visual_notebook:
-            imu.show_notebook(binary, title="thresholded")
-
-        binary = self._apply_morphology(binary)
-
-        if visual:
-            imu.show(binary, title="dilated")
-        if visual_notebook:
-            imu.show_notebook(binary, title="dilated")
-
-        filtered = self._apply_cross_matching(binary)
-
-        return filtered
+        dilated = self._apply_morphology(binary)
+        return {
+            "binary": binary,
+            "dilated": dilated,
+            "intersections": self._apply_cross_matching(dilated),
+        }
 
     @log_calls(level=logging.DEBUG, include_return=True)
     def find_nearest(
