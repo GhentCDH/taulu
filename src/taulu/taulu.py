@@ -395,6 +395,8 @@ class Taulu:
         Returns:
             Browser backend: a dict from header name (`"header"`, or `"left"`
             and `"right"`) to `TableTemplate`, or None when cancelled.
+            Notebook backend: the widget (needs `taulu[notebook]`). After
+            Save, `widget.done` is True and `widget.result` holds that dict.
 
         Raises:
             TauluException: If image_path doesn't exist or output_path is a directory
@@ -424,16 +426,9 @@ class Taulu:
             backend == "auto" and _running_in_notebook()
         )
         if use_notebook:
-            if isinstance(output_path, Split):
-                raise TauluException(
-                    "the notebook annotator takes one output path; annotate the left and right header separately"
-                )
-            output = Path(os.fspath(output_path))
-            session = TableTemplate.annotate_image_notebook(
-                os.fspath(image_path), crop=output.with_suffix(".png")
-            )
-            session._save_path = output.with_suffix(".json")  # ty: ignore[unresolved-attribute]
-            return session
+            from .web.widget import make_widget
+
+            return make_widget(app)
 
         return serve(app, port=port, open_browser=open_browser)
 

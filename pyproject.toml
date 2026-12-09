@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-notebook = ["ipykernel>=7.2.0", "ipympl>=0.10.0"]
+notebook = ["ipykernel>=7.2.0", "ipympl>=0.10.0", "anywidget>=0.9"]
 nn = ["torch>=2.5", "pillow>=12.1.1"]
 
 [project.scripts]
@@ -85,4 +85,5 @@ dev = [
   "ty>=0.0.24",
   "ipykernel>=7.2.0",
   "ipympl>=0.10.0",
+  "anywidget>=0.9",
 ]

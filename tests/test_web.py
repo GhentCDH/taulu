@@ -58,6 +58,30 @@ def test_encode_image_downscales_and_keeps_original_size():
     assert encode_image(img)["scale"] == 1.0
 
 
+def test_widget_rpc(monkeypatch):
+    pytest.importorskip("anywidget")
+    from taulu.web import widget as web_widget
+
+    monkeypatch.setattr(web_widget, "bundle", lambda _script: "export default {};")
+    widget = web_widget.make_widget(EchoApp())
+    sent: list[dict] = []
+    monkeypatch.setattr(widget, "send", sent.append)
+
+    widget._on_rpc(widget, {"id": 1, "method": "echo", "payload": {"a": 1}}, [])
+    widget._on_rpc(widget, {"id": 2, "method": "fail", "payload": {}}, [])
+    widget._on_rpc(widget, {"id": 3, "method": "crash", "payload": {}}, [])
+    widget._on_rpc(widget, {"unrelated": True}, [])
+    widget._on_rpc(widget, {"id": 4, "method": "done", "payload": {"value": 7}}, [])
+
+    assert sent == [
+        {"id": 1, "result": {"a": 1}},
+        {"id": 2, "error": "bad input"},
+        {"id": 3, "error": "ValueError: boom"},
+        {"id": 4, "result": "bye"},
+    ]
+    assert widget.done and widget.result == 7
+
+
 def test_bundle_unknown_app():
     with pytest.raises(FileNotFoundError):
         bundle("does-not-exist")
