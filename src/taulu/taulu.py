@@ -119,7 +119,9 @@ class Taulu:
             line_thickness: Cross-kernel width matching line thickness. Default: 10
             line_gap_fill: Morphological dilation size. Default: 4
             intersection_kernel_size: Cross-kernel size (odd). Default: 41
-            detection_scale: Image downscale factor (0, 1]. Default: 1.0
+            detection_scale: Scale (0, 1] of the image that detection runs on. Pixel
+                sizes (line thickness, kernel size, ...) stay in full-size pixels and
+                are scaled along. Lower is much faster on large images. Default: 1.0
             pathfinding_threshold: Confidence to skip A* pathfinding. Default: 0.2
             min_rows: Minimum rows before completion. Default: 5
             extrapolation_distance: Rows to examine for extrapolation. Default: 3

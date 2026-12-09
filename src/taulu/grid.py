@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+from itertools import pairwise
 from os import PathLike
 from pathlib import Path
 from typing import cast
@@ -23,6 +24,7 @@ from . import img_util as imu
 from ._core import TableGrower
 from .constants import WINDOW
 from .decorators import log_calls
+from .error import TauluException
 from .img_util import ensure_gray
 from .split import Split
 from .table_indexer import TableIndexer
@@ -177,7 +179,9 @@ class TableDetector:
                 the cross kernel. 'bridges the gaps' of broken-up lines
             binarization_sensitivity (float): threshold parameter for sauvola thresholding
             binarization_window (int): window_size parameter for sauvola thresholding
-            detection_scale (float): image scale factor to do calculations on (useful for increasing calculation speed mostly)
+            detection_scale (float): scale of the image that binarization, intersection
+                matching and grid growing run on; all sizes in pixels are given at full
+                size and scaled along. Lower is much faster on large images.
             search_radius (int): area in which to search for a new max value in `find_nearest` etc.
             position_weight (float): how much the point finding algorithm penalizes points that are further in the region [0, 1]
             pathfinding_threshold (float): minimum confidence score during table growing based on heuristic jump on which to skip astar pathfinding
@@ -201,21 +205,32 @@ class TableDetector:
             reset_fraction,
         )
 
-        self._intersection_kernel_size = intersection_kernel_size
-        self._line_thickness = line_thickness
-        self._line_thickness_horizontal = (
+        # the detector works on the image downscaled by detection_scale, so
+        # every size in pixels is scaled along (kernels stay odd)
+        self._scale = detection_scale
+
+        def scaled(pixels: int, odd: bool = False, minimum: int = 1) -> int:
+            n = max(minimum, round(pixels * detection_scale))
+            return n | 1 if odd else n
+
+        self._intersection_kernel_size = scaled(
+            intersection_kernel_size, odd=True, minimum=3
+        )
+        # thinner arms than 2 px no longer match rules that are only 1 px wide
+        self._line_thickness = scaled(line_thickness, minimum=2)
+        self._line_thickness_horizontal = scaled(
             line_thickness
             if line_thickness_horizontal is None
-            else line_thickness_horizontal
+            else line_thickness_horizontal,
+            minimum=2,
         )
-        self._line_gap_fill = (
-            line_gap_fill if line_gap_fill is not None else line_thickness
-        )
+        # a dilation of n pixels makes rules n - 1 pixels wider: scale that
+        gap_fill = line_gap_fill if line_gap_fill is not None else line_thickness
+        self._line_gap_fill = 1 + round((gap_fill - 1) * detection_scale)
         self._search_radius = search_radius
         self._binarization_sensitivity = binarization_sensitivity
-        self._binarization_window = binarization_window
+        self._binarization_window = scaled(binarization_window, odd=True, minimum=3)
         self._position_weight = position_weight
-        self._scale = detection_scale
         self._pathfinding_threshold = pathfinding_threshold
         self._min_rows = min_rows
         self._detection_threshold = detection_threshold
@@ -368,9 +383,28 @@ class TableDetector:
 
         return stages["intersections"]
 
+    def detection_size(self, img: MatLike) -> tuple[int, int]:
+        """(width, height) of `img` at detection scale."""
+        h, w = img.shape[:2]
+        return max(1, round(w * self._scale)), max(1, round(h * self._scale))
+
+    def to_detection_scale(self, img: MatLike, like: MatLike | None = None) -> MatLike:
+        """
+        Resize `img` to the detection size of `like` (default: of `img`
+        itself). Maps that already have that size are returned as they are,
+        so full-size and detection-scale maps can both be passed.
+        """
+        size = self.detection_size(like if like is not None else img)
+        if tuple(img.shape[1::-1]) == size:
+            return img
+        return cv.resize(img, size, interpolation=cv.INTER_AREA)
+
     def stages(self, img: MatLike) -> dict[str, MatLike]:
         """
         The intermediate images of `apply`, for inspecting the parameters.
+
+        All images are at detection scale (`detection_scale` times the size
+        of `img`).
 
         Returns:
             `binary` (after Sauvola thresholding, depends on
@@ -382,7 +416,9 @@ class TableDetector:
             raise ValueError("Input image is empty or None")
 
         binary = imu.sauvola(
-            img, k=self._binarization_sensitivity, window_size=self._binarization_window
+            self.to_detection_scale(img),
+            k=self._binarization_sensitivity,
+            window_size=self._binarization_window,
         )
         dilated = self._apply_morphology(binary)
         return {
@@ -520,12 +556,24 @@ class TableDetector:
             List of per-row heights (consecutive differences of detected offsets).
             Empty if detection failed.
         """
-        valid_points = [(float(p[0]), float(p[1])) for p in top_row if p is not None]
+        # work at detection scale, like the rest of the detector; the heights
+        # are returned in full-size pixels
+        scale = self._scale
+        valid_points = [
+            (float(p[0]) * scale, float(p[1]) * scale) for p in top_row if p is not None
+        ]
         if not valid_points:
             return []
 
-        if lines is None:
-            lines = self.stages(img)["dilated"]
+        filtered = self.to_detection_scale(ensure_gray(filtered), like=img)
+        lines = (
+            self.stages(img)["dilated"]
+            if lines is None
+            else self.to_detection_scale(lines, like=img)
+        )
+        # path_scale is relative to the full image; the lines are already
+        # downscaled by `scale`
+        path_scale = min(1.0, path_scale / scale)
         if path_scale != 1.0:
             # area averaging keeps thin rules visible after downscaling
             small = cv.resize(
@@ -535,10 +583,12 @@ class TableDetector:
         else:
             scaled_lines = lines
 
+        min_height = max(1, round(min_row_height * scale))
+        max_height = max(min_height, round(max_row_height * scale))
         tol = (
-            cluster_tolerance
+            max(1, round(cluster_tolerance * scale))
             if cluster_tolerance is not None
-            else max(1, min_row_height // 2)
+            else max(1, min_height // 2)
         )
 
         offsets = rust_detect_row_offsets(
@@ -546,8 +596,8 @@ class TableDetector:
             scaled_lines,
             valid_points,
             float(path_scale),
-            int(min_row_height),
-            int(max_row_height),
+            int(min_height),
+            int(max_height),
             float(prominence),
             int(tol),
             float(min_columns_for_rule),
@@ -559,10 +609,8 @@ class TableDetector:
         if not offsets:
             return []
 
-        heights: list[int] = [offsets[0]]
-        for i in range(1, len(offsets)):
-            heights.append(offsets[i] - offsets[i - 1])
-        return heights
+        full_size = [round(o / scale) for o in offsets]
+        return [full_size[0], *(b - a for a, b in pairwise(full_size))]
 
     def find_table_points(
         self,
@@ -616,13 +664,14 @@ class TableDetector:
 
         img = cast(MatLike, img)
 
+        # everything below works at detection scale; the corners are scaled
+        # back to full-size pixels at the end
         if filtered is None:
             filtered = self.apply(img, visual, visual_notebook)
         else:
             if not isinstance(filtered, np.ndarray):
                 filtered = cv.imread(os.fspath(filtered))
-
-            filtered = ensure_gray(filtered)
+            filtered = self.to_detection_scale(ensure_gray(filtered), like=img)
 
         if visual:
             imu.show(filtered, window=window)
@@ -632,40 +681,28 @@ class TableDetector:
         if isinstance(cell_heights, int):
             cell_heights = [cell_heights]
 
-        for i in range(len(top_row)):
-            if top_row[i] is None:
+        scale = self._scale
+        search_radius = max(1, round(self._search_radius * scale))
+        top_row = [
+            (round(p[0] * scale), round(p[1] * scale)) if p is not None else None
+            for p in top_row
+        ]
+        for i, point in enumerate(top_row):
+            if point is None:
                 continue
-
-            point = top_row[i]
-            assert point is not None
-            adjusted, confidence = self.find_nearest(
-                filtered, point, int(self._search_radius * 2)
-            )
-
-            if confidence < 0.15:
-                top_row[i] = None
-            else:
-                top_row[i] = adjusted
+            adjusted, confidence = self.find_nearest(filtered, point, search_radius * 2)
+            top_row[i] = None if confidence < 0.15 else adjusted
 
         if not any(top_row):
             logger.error("No good starting candidates given")
 
-        # resize all parameters according to scale
-        img = cv.resize(img, None, fx=self._scale, fy=self._scale)
+        img = self.to_detection_scale(img)
 
         if visual:
             imu.push(img)
 
-        filtered = cv.resize(filtered, None, fx=self._scale, fy=self._scale)
-        cell_widths = [int(w * self._scale) for w in cell_widths]
-        cell_heights = [int(h * self._scale) for h in cell_heights]
-        top_row = [
-            (int(p[0] * self._scale), int(p[1] * self._scale))
-            if p is not None
-            else None
-            for p in top_row
-        ]
-        search_radius = int(self._search_radius * self._scale)
+        cell_widths = [int(w * scale) for w in cell_widths]
+        cell_heights = [int(h * scale) for h in cell_heights]
 
         img_gray = ensure_gray(img)
         filtered_gray = ensure_gray(filtered)
@@ -756,6 +793,12 @@ class TableDetector:
         if smooth:
             table_grower.smooth_grid(smooth_strength, smooth_iterations)
         corners = table_grower.get_all_corners()
+        if not corners or not corners[0]:
+            raise TauluException(
+                "no table grid found: no corner near the header was strong enough "
+                "to start from; check the Intersections image (binarization and "
+                "line parameters) or raise detection_scale"
+            )
         logger.info(
             f"Table growth complete, found {len(corners)} rows and {len(corners[0])} columns"
         )

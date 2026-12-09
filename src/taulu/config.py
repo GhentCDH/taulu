@@ -95,7 +95,7 @@ class TauluConfig(BaseModel):
     )
     detection_scale: Splittable[float] = Field(
         default=1.0,
-        description="Image downscale factor (0, 1].",
+        description="Scale (0, 1] of the image that detection runs on; pixel sizes stay in full-size pixels. Lower is much faster on large images.",
     )
     pathfinding_threshold: Splittable[float] = Field(
         default=0.2,
