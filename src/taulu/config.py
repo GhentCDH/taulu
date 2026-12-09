@@ -74,7 +74,7 @@ class TauluConfig(BaseModel):
         description="Binarization threshold (0.0-1.0). Higher = less noise.",
     )
     search_radius: Splittable[int] = Field(
-        default=60,
+        default=40,
         description="Corner search area in pixels.",
     )
     position_weight: Splittable[float] = Field(

@@ -181,7 +181,7 @@
     },
     "search_radius": {
       "$ref": "#/$defs/Splittable_int_",
-      "default": 60,
+      "default": 40,
       "description": "Corner search area in pixels."
     },
     "position_weight": {

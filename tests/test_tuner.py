@@ -55,7 +55,7 @@ def test_load_describes_params_and_images(tmp_path):
     assert params["intersection_kernel_size"]["step"] == 2
     assert params["row_height_factor"]["show_if"] == {"auto_row_heights": False}
     assert all(p["help"] for p in loaded["params"])
-    assert loaded["values"]["search_radius"] == 60
+    assert loaded["values"]["search_radius"] == 40
     assert loaded["values"]["smoothing"] == 0.0
     groups = {g["name"]: g for g in loaded["groups"]}
     assert groups["Intersection detection"]["main"]
@@ -69,8 +69,10 @@ def test_load_describes_params_and_images(tmp_path):
 @needs_table
 def test_segment_and_per_side_values(tmp_path):
     app = _app(tmp_path)
-    result = app.segment({"id": "0", "generation": 1, "values": {}})
-    assert (result["rows"], result["cols"]) == (12, 20)
+    result = app.segment(
+        {"id": "0", "generation": 1, "values": {"auto_row_heights": True}}
+    )
+    assert (result["rows"], result["cols"]) == (13, 20)
 
     split = app.segment(
         {

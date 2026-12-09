@@ -85,7 +85,7 @@ class Taulu:
         row_height_factor: Splittable[float] | Splittable[list[float]] | None = None,
         annotation_path: Splittable[PathLike[str]] | Splittable[str] | None = None,
         binarization_sensitivity: Splittable[float] = 0.25,
-        search_radius: Splittable[int] = 60,
+        search_radius: Splittable[int] = 40,
         position_weight: Splittable[float] = 0.4,
         line_thickness: Splittable[int] = 10,
         line_gap_fill: Splittable[int] = 4,
@@ -114,7 +114,7 @@ class Taulu:
             row_height_factor: Row height relative to header (e.g., 0.8 for 80%). Default: [1.0]
             annotation_path: Explicit annotation JSON path. Default: inferred from image path.
             binarization_sensitivity: Binarization threshold (0.0-1.0). Higher = less noise. Default: 0.25
-            search_radius: Corner search area in pixels. Default: 60
+            search_radius: Corner search area in pixels. Default: 40
             position_weight: Position penalty weight [0, 1]. Default: 0.4
             line_thickness: Cross-kernel width matching line thickness. Default: 10
             line_gap_fill: Morphological dilation size. Default: 4

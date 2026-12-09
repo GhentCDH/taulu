@@ -149,9 +149,11 @@ def test_segment_preview():
         str(EXAMPLES / "table_00_header_left.png"),
         str(EXAMPLES / "table_00_header_right.png"),
     )
-    points = segment_preview(TauluConfig(template_path=template), image)
-    # same grid as `taulu data/table_00.png` with the example headers
-    assert len(points) == 13
+    points = segment_preview(
+        TauluConfig(template_path=template, auto_row_heights=True), image
+    )
+    # table_00 has 13 data rows, so 14 rows of corners
+    assert len(points) == 14
 
 
 def test_segment_preview_reports_taulu_errors():
