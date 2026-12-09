@@ -10,7 +10,7 @@ def astar(
 ) -> list[tuple[int, int]] | None: ...
 def detect_row_offsets(
     cross_correlation: np.ndarray,
-    scaled_gray: np.ndarray,
+    scaled_lines: np.ndarray,
     top_points: list[tuple[float, float]],
     scale: float,
     min_distance: int,
@@ -19,8 +19,8 @@ def detect_row_offsets(
     cluster_tolerance: int = -1,
     min_columns_for_rule: float = 0.4,
     straight_cost: int = 10,
-    perpendicular_cost: int = 30,
-    darkness_divisor: int = 100,
+    diagonal_cost: int = 14,
+    off_line_cost: int = 20,
 ) -> list[int]: ...
 
 class TableGrower:

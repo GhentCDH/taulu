@@ -629,15 +629,19 @@ class Taulu:
 
         if self._auto_row_heights:
             now_ar = perf_counter()
-            if filtered_pre is None:
+            # binary line image to follow the vertical rules; computed together
+            # with the intersections when those are not given
+            lines: MatLike | Split | None = None
+            if filtered_pre is None and isinstance(self._grid_detector, Split):
                 # Split has its own `apply`, so name the TableDetector method explicitly
-                filtered_pre = (
-                    self._grid_detector.apply(
-                        TableDetector.apply, image, visual=debug_view
-                    )
-                    if isinstance(self._grid_detector, Split)
-                    else self._grid_detector.apply(image, visual=debug_view)  # ty:ignore
+                sides = self._grid_detector.apply(TableDetector.stages, image)
+                filtered_pre = Split(
+                    sides.left["intersections"], sides.right["intersections"]
                 )
+                lines = Split(sides.left["dilated"], sides.right["dilated"])
+            elif filtered_pre is None:
+                one = self._grid_detector.stages(cast(MatLike, image))
+                filtered_pre, lines = one["intersections"], one["dilated"]
             if isinstance(self._grid_detector, Split):
                 assert isinstance(self._template, Split)
                 header_h = Split(
@@ -663,6 +667,7 @@ class Taulu:
                     min_h,
                     max_h,
                     path_scale=self._row_detection_path_scale,
+                    lines=lines,
                 )
                 # detected is Split[list[int]]; fall back per side if empty.
                 cell_heights = Split(
@@ -680,6 +685,7 @@ class Taulu:
                     min_h_one,
                     max_h_one,
                     path_scale=self._row_detection_path_scale,
+                    lines=cast(MatLike | None, lines),
                 )
                 cell_heights = detected_one or self._cell_heights
             ar_time = perf_counter() - now_ar

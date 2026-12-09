@@ -1,13 +1,13 @@
 //! Auto-detection of horizontal-rule offsets along vertical rules.
 //!
-//! For each vertical-rule top point we run a 3-connected A* downward on a
-//! (typically scaled-down) grayscale image. The cost function strongly
-//! prefers straight downward motion, with only a slight bias toward dark
-//! pixels — the assumption being that vertical rules are nearly straight
-//! but may tilt slightly. The resulting path is rescaled to full
-//! resolution and treated as a piecewise-linear curve along which we
-//! sample the cross-correlation map. Peaks of that 1D profile are
-//! clustered across columns to recover horizontal-rule offsets.
+//! For each vertical-rule top point we follow the rule downward with A* on
+//! a (typically scaled-down) binary line image: steps go down, down-left or
+//! down-right, and leaving a line costs extra, so the path stays on the rule
+//! even when the page is photographed in perspective and the rules slant.
+//! The resulting path is rescaled to full resolution and treated as a
+//! piecewise-linear curve along which we sample the cross-correlation map.
+//! Peaks of that 1D profile are clustered across columns to recover
+//! horizontal-rule offsets.
 
 use numpy::PyReadonlyArray2;
 use pathfinding::prelude::astar;
@@ -75,61 +75,46 @@ fn bilinear_sample(img: &Image, x: f32, y: f32) -> f32 {
     v0 * (1.0 - dy) + v1 * dy
 }
 
-/// 3-connected A* down a grayscale image.
+/// Follow a vertical rule down a binary line image with A*.
 ///
-/// * `start`, `goal` are integer pixel coords on `gray`.
-/// * `straight_cost` is the cost of an aligned step (down/up).
-/// * `perpendicular_cost` is the cost of a left/right step. Make this
-///   large to penalize lateral deviation.
-/// * `darkness_divisor` controls how strongly dark pixels reduce cost:
-///   step cost adds `pixel / darkness_divisor`. Larger = less line bias.
+/// Every step goes one row down: straight, or diagonally left or right, so a
+/// slanted rule costs little. A step onto a pixel that is not part of a line
+/// (`lines` value 0) costs `off_line_cost` extra. The path ends anywhere on
+/// the bottom row.
 ///
 /// Returns `None` if no path is found.
-fn astar_vertical(
-    gray: &Image,
+fn follow_rule(
+    lines: &Image,
     start: (i32, i32),
-    goal: (i32, i32),
     straight_cost: u32,
-    perpendicular_cost: u32,
-    darkness_divisor: u32,
+    diagonal_cost: u32,
+    off_line_cost: u32,
 ) -> Option<Vec<(i32, i32)>> {
-    let h = gray.shape()[0] as i32;
-    let w = gray.shape()[1] as i32;
+    let h = lines.shape()[0] as i32;
+    let w = lines.shape()[1] as i32;
 
     if start.0 < 0 || start.0 >= w || start.1 < 0 || start.1 >= h {
         return None;
     }
-    if goal.0 < 0 || goal.0 >= w || goal.1 < 0 || goal.1 >= h {
-        return None;
-    }
 
-    let divisor = darkness_divisor.max(1);
-    let min_step = straight_cost.min(perpendicular_cost);
+    // every step goes one row down and costs at least `min_step`
+    let min_step = straight_cost.min(diagonal_cost);
 
     let result = astar(
         &start,
         |&(x, y)| {
-            let mut succ = Vec::with_capacity(3);
-            // (dx, dy, base_cost)
-            let neighbours = [
-                (0_i32, 1_i32, straight_cost),
-                (1, 0, perpendicular_cost),
-                (-1, 0, perpendicular_cost),
-            ];
-            for (dx, dy, c) in neighbours {
-                let nx = x + dx;
-                let ny = y + dy;
-                if nx < 0 || ny < 0 || nx >= w || ny >= h {
-                    continue;
-                }
-                let pixel = u32::from(gray[(ny as usize, nx as usize)]);
-                let img_cost = pixel / divisor;
-                succ.push(((nx, ny), c + img_cost));
-            }
-            succ
+            [(0, straight_cost), (1, diagonal_cost), (-1, diagonal_cost)]
+                .into_iter()
+                .map(move |(dx, cost)| ((x + dx, y + 1), cost))
+                .filter(|&((nx, ny), _)| nx >= 0 && nx < w && ny < h)
+                .map(|((nx, ny), cost)| {
+                    let on_line = lines[(ny as usize, nx as usize)] > 0;
+                    ((nx, ny), cost + if on_line { 0 } else { off_line_cost })
+                })
+                .collect::<Vec<_>>()
         },
-        |&(x, y)| ((x - goal.0).abs() + (y - goal.1).abs()) as u32 * min_step,
-        |&p| p == goal,
+        |&(_, y)| (h - 1 - y) as u32 * min_step,
+        |&(_, y)| y == h - 1,
     );
 
     result.map(|(path, _)| path)
@@ -315,11 +300,12 @@ fn enforce_range(offsets: Vec<i32>, min_distance: i32, max_distance: i32) -> Vec
 /// # Arguments
 ///
 /// * `cross_correlation` - 2D `u8` cross-correlation map (full-resolution).
-/// * `scaled_gray` - 2D `u8` grayscale image used for A* path-following
-///   (typically a downscaled copy of the table image for speed).
+/// * `scaled_lines` - 2D `u8` binary line image (non-zero on rules) used
+///   for A* path-following, typically a downscaled copy of the binarized
+///   and dilated table image.
 /// * `top_points` - One (x, y) per vertical rule, in full-resolution image
 ///   coordinates.
-/// * `scale` - Factor that was used to produce `scaled_gray` from the
+/// * `scale` - Factor that was used to produce `scaled_lines` from the
 ///   full-resolution image (e.g. 0.25). Use 1.0 to skip downscaling.
 /// * `min_distance`, `max_distance` - Min/max allowed row height in
 ///   pixels (full-resolution).
@@ -328,11 +314,9 @@ fn enforce_range(offsets: Vec<i32>, min_distance: i32, max_distance: i32) -> Vec
 ///   `-1` (default) selects `min_distance / 2`.
 /// * `min_columns_for_rule` - Fraction of columns that must agree on a
 ///   rule. Default 0.4.
-/// * `straight_cost` - A* cost per straight (down/up) step. Default 10.
-/// * `perpendicular_cost` - A* cost per lateral step. Default 30 (strong
-///   straight-line bias).
-/// * `darkness_divisor` - A* image cost is `pixel / darkness_divisor`.
-///   Default 100 (light line bias).
+/// * `straight_cost` - A* cost of a step straight down. Default 10.
+/// * `diagonal_cost` - A* cost of a step down-left or down-right. Default 14.
+/// * `off_line_cost` - Extra A* cost of a step off the rules. Default 20.
 ///
 /// # Returns
 ///
@@ -341,7 +325,7 @@ fn enforce_range(offsets: Vec<i32>, min_distance: i32, max_distance: i32) -> Vec
 #[pyfunction]
 #[pyo3(signature = (
     cross_correlation,
-    scaled_gray,
+    scaled_lines,
     top_points,
     scale,
     min_distance,
@@ -350,13 +334,13 @@ fn enforce_range(offsets: Vec<i32>, min_distance: i32, max_distance: i32) -> Vec
     cluster_tolerance = -1,
     min_columns_for_rule = 0.4,
     straight_cost = 10,
-    perpendicular_cost = 30,
-    darkness_divisor = 100,
+    diagonal_cost = 14,
+    off_line_cost = 20,
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn detect_row_offsets(
     cross_correlation: PyReadonlyArray2<'_, u8>,
-    scaled_gray: PyReadonlyArray2<'_, u8>,
+    scaled_lines: PyReadonlyArray2<'_, u8>,
     top_points: Vec<(f32, f32)>,
     scale: f32,
     min_distance: i32,
@@ -365,8 +349,8 @@ pub fn detect_row_offsets(
     cluster_tolerance: i32,
     min_columns_for_rule: f32,
     straight_cost: u32,
-    perpendicular_cost: u32,
-    darkness_divisor: u32,
+    diagonal_cost: u32,
+    off_line_cost: u32,
 ) -> PyResult<Vec<i32>> {
     if top_points.is_empty() {
         return Ok(Vec::new());
@@ -383,9 +367,9 @@ pub fn detect_row_offsets(
     }
 
     let cc = cross_correlation.as_array();
-    let gray = scaled_gray.as_array();
-    let scaled_h = gray.shape()[0] as i32;
-    let scaled_w = gray.shape()[1] as i32;
+    let lines = scaled_lines.as_array();
+    let scaled_h = lines.shape()[0] as i32;
+    let scaled_w = lines.shape()[1] as i32;
     let inv_scale = 1.0 / scale;
     let tolerance = if cluster_tolerance <= 0 {
         (min_distance / 2).max(1)
@@ -404,8 +388,8 @@ pub fn detect_row_offsets(
         )
         .expect(RERUN_EXPECT);
         rec.log(
-            "row_detector/scaled_gray",
-            &rerun::Image::from_color_model_and_tensor(rerun::ColorModel::L, gray.to_owned())
+            "row_detector/scaled_lines",
+            &rerun::Image::from_color_model_and_tensor(rerun::ColorModel::L, lines.to_owned())
                 .expect("should be able to create rerun image"),
         )
         .expect(RERUN_EXPECT);
@@ -421,15 +405,13 @@ pub fn detect_row_offsets(
         let sy = (ty * scale).round() as i32;
         let sx = sx.clamp(0, scaled_w - 1);
         let sy = sy.clamp(0, scaled_h - 1);
-        let goal = (sx, scaled_h - 1);
 
-        let Some(path_scaled) = astar_vertical(
-            &gray,
+        let Some(path_scaled) = follow_rule(
+            &lines,
             (sx, sy),
-            goal,
             straight_cost,
-            perpendicular_cost,
-            darkness_divisor,
+            diagonal_cost,
+            off_line_cost,
         ) else {
             per_column.push(Vec::new());
             #[cfg(feature = "debug-tools")]
@@ -539,9 +521,11 @@ mod tests {
 
     #[test]
     fn peak_detection_min_distance() {
-        let prof = flat_profile_with_peaks(100, &[(10, 200.0), (15, 180.0), (50, 220.0)]);
+        // peaks closer than min_distance to the start are skipped on purpose
+        // (see peak_detection_skip_initial), so start after that zone
+        let prof = flat_profile_with_peaks(100, &[(30, 200.0), (35, 180.0), (70, 220.0)]);
         let peaks = find_peaks(&prof, 20, 50.0);
-        assert_eq!(peaks, vec![10, 50]);
+        assert_eq!(peaks, vec![30, 70]);
     }
 
     #[test]
@@ -562,6 +546,24 @@ mod tests {
     fn enforce_range_splits_large_gap() {
         let out = enforce_range(vec![0, 100], 10, 40);
         assert_eq!(out, vec![0, 33, 66, 100]);
+    }
+
+    #[test]
+    fn follow_rule_tracks_a_slanted_line() {
+        // a 2 px wide rule that drifts 30 px to the right over 200 rows
+        let (h, w) = (200_usize, 80_usize);
+        let lines = numpy::ndarray::Array2::from_shape_fn((h, w), |(y, x)| {
+            let center = 20 + y * 30 / h;
+            if x == center || x == center + 1 { 255_u8 } else { 0 }
+        });
+
+        let path = follow_rule(&lines.view(), (20, 0), 10, 14, 20).expect("a path");
+        assert_eq!(path.last().map(|p| p.1), Some(h as i32 - 1));
+        let max_offset = path
+            .iter()
+            .map(|&(x, y)| (x - (20 + y * 30 / h as i32)).abs())
+            .max();
+        assert!(max_offset <= Some(1), "path left the rule by {max_offset:?}");
     }
 
     #[test]

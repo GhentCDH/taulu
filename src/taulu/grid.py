@@ -484,13 +484,18 @@ class TableDetector:
         cluster_tolerance: int | None = None,
         min_columns_for_rule: float = 0.4,
         straight_cost: int = 10,
-        perpendicular_cost: int = 30,
-        darkness_divisor: int = 100,
+        diagonal_cost: int = 14,
+        off_line_cost: int = 20,
+        lines: MatLike | None = None,
     ) -> list[int]:
         """
         Detect variable row heights from the cross-correlation map by following
         each vertical rule downward via A* and finding peaks of cross-correlation
         along that path.
+
+        The path follows the binarized rules (`lines`), stepping down,
+        down-left or down-right, so it stays on rules that slant because the
+        page was photographed in perspective.
 
         Args:
             img: Original (full-resolution) table image.
@@ -505,11 +510,11 @@ class TableDetector:
             cluster_tolerance: Cross-column matching tolerance in pixels.
                 Defaults to ``min_row_height // 2``.
             min_columns_for_rule: Fraction of columns that must agree on a peak.
-            straight_cost: A* cost per straight (down/up) step.
-            perpendicular_cost: A* cost per lateral step. Higher = stronger
-                straight-line bias.
-            darkness_divisor: A* image cost is ``pixel / darkness_divisor``.
-                Higher = lighter line bias.
+            straight_cost: A* cost of a step straight down.
+            diagonal_cost: A* cost of a step down-left or down-right.
+            off_line_cost: Extra A* cost of a step that leaves the rules.
+            lines: The binarized and dilated image (`stages(img)["dilated"]`,
+                full resolution). Computed from `img` when not given.
 
         Returns:
             List of per-row heights (consecutive differences of detected offsets).
@@ -519,11 +524,16 @@ class TableDetector:
         if not valid_points:
             return []
 
-        gray = ensure_gray(img)
+        if lines is None:
+            lines = self.stages(img)["dilated"]
         if path_scale != 1.0:
-            scaled_gray = cv.resize(gray, None, fx=path_scale, fy=path_scale)
+            # area averaging keeps thin rules visible after downscaling
+            small = cv.resize(
+                lines, None, fx=path_scale, fy=path_scale, interpolation=cv.INTER_AREA
+            )
+            scaled_lines = np.where(small > 40, 255, 0).astype(np.uint8)
         else:
-            scaled_gray = gray
+            scaled_lines = lines
 
         tol = (
             cluster_tolerance
@@ -533,7 +543,7 @@ class TableDetector:
 
         offsets = rust_detect_row_offsets(
             filtered,
-            scaled_gray,
+            scaled_lines,
             valid_points,
             float(path_scale),
             int(min_row_height),
@@ -542,8 +552,8 @@ class TableDetector:
             int(tol),
             float(min_columns_for_rule),
             int(straight_cost),
-            int(perpendicular_cost),
-            int(darkness_divisor),
+            int(diagonal_cost),
+            int(off_line_cost),
         )
 
         if not offsets:
