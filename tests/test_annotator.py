@@ -3,12 +3,15 @@
 import json
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 from util import files_exist, table_image_path
 
-from taulu import Split, TableTemplate
+from taulu import Split, TableTemplate, TauluConfig
 from taulu.web import RpcError
 from taulu.web.annotator import AnnotatorApp, check_rules, clamp_crop
+from taulu.web.segment import segment_preview
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
@@ -139,19 +142,20 @@ def test_save_requires_all_crops(tmp_path):
 
 
 @needs_table
-def test_segmentation_preview(tmp_path):
-    app = AnnotatorApp(
-        table_image_path(0), Split(tmp_path / "l.png", tmp_path / "r.png")
+def test_segment_preview():
+    image = cv2.imread(table_image_path(0))
+    assert image is not None
+    template = Split(
+        str(EXAMPLES / "table_00_header_left.png"),
+        str(EXAMPLES / "table_00_header_right.png"),
     )
-    points = app.test(
-        {
-            "headers": [
-                {"name": side, "crop": CROPS[side], "rules": example_rules(side)}
-                for side in ("left", "right")
-            ]
-        }
-    )["points"]
+    points = segment_preview(TauluConfig(template_path=template), image)
     # same grid as `taulu data/table_00.png` with the example headers
     assert len(points) == 13
-    assert not app.done
-    assert not (tmp_path / "l.png").exists()
+
+
+def test_segment_preview_reports_taulu_errors():
+    with pytest.raises(RpcError, match="could not read image"):
+        segment_preview(
+            TauluConfig(template_path="missing.png"), np.zeros((10, 10, 3), np.uint8)
+        )

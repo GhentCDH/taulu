@@ -14,19 +14,16 @@ from dataclasses import dataclass
 from itertools import pairwise
 from os import PathLike
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 
 import cv2 as cv
 from cv2.typing import MatLike
 
-from ..config import TauluConfig
 from ..rule_detection import suggest_rules
 from ..split import Split
 from ..table_template import TableTemplate, _Rule
 from .app import Payload, RpcError, WebApp, rpc
 from .images import encode_image
-from .segment import segment_preview
 
 type Crop = tuple[int, int, int, int]
 type RuleList = list[tuple[int, int, int, int]]
@@ -230,22 +227,6 @@ class AnnotatorApp(WebApp):
             output.with_suffix(".json"),
             source={"image": str(self.image_path), "crop": [x, y, w, h]},
         )
-
-    @rpc
-    def test(self, payload: Payload) -> dict:
-        """Segment the source image with the current annotation(s)."""
-        headers = self._parsed_headers(payload)
-        with TemporaryDirectory() as tmp:
-            paths = [Path(tmp) / f"{h.name}.png" for h, *_ in headers]
-            for (_, crop, rules), path in zip(headers, paths, strict=True):
-                self._write(crop, rules, path)
-            template = (
-                Split(str(paths[0]), str(paths[1]))
-                if len(paths) == 2
-                else str(paths[0])
-            )
-            points = segment_preview(TauluConfig(template_path=template), self.image)
-        return {"points": points}
 
     @rpc
     def save(self, payload: Payload) -> dict:

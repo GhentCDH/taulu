@@ -49,7 +49,7 @@
 - **Two-page tables** via `Split` — different headers and parameters per side
 - **Auto row heights** detected from cross-correlation peaks
 - **TOML config** with JSON Schema for editor autocomplete
-- **Header annotator** in the browser or as a notebook widget, with suggested lines and a segmentation preview
+- **Header annotator** in the browser or as a notebook widget, with suggested lines and live checks
 - **Notebook cell viewer** for inspecting the result
 - **OpenCV debug view** for live parameter tuning
 
@@ -127,8 +127,7 @@ For two-page (split) tables, see [`examples/example.py`](./examples/example.py).
 
 1. **Crop**: drag a rectangle around the header, then press Enter.
 2. **Lines**: Taulu suggests the rules it finds (dashed). Press `A` to accept all of them, click one to accept it, drag to draw a missing line, select a line and press Delete to remove it. You need every vertical rule that continues into the table body, plus the top and bottom rule of the header. The panel warns about missing or doubtful lines.
-3. **Test**: segment the image with the annotation and check the grid.
-4. **Save**: writes `header.png` and `header.json`.
+3. **Save**: writes `header.png` and `header.json`.
 
 For a two-page table, give two outputs (`-o header_left.png -o header_right.png`, or a `Split` in Python) to annotate both headers in one session. Running the annotator again on the same output opens the saved annotation.
 

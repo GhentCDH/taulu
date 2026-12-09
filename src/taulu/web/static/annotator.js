@@ -28,7 +28,7 @@ const HELP = {
     ["Space + drag", "pan (or middle mouse)"],
     ["F", "fit view"],
     ["Ctrl+Z / Ctrl+Shift+Z", "undo / redo"],
-    ["T", "test segmentation"],
+    ["Ctrl+S", "save"],
   ],
 };
 
@@ -52,11 +52,11 @@ function render({ model, el }) {
 
   const viewer = createViewer(stage);
   const layers = Object.fromEntries(
-    ["mask", "grid", "candidates", "rules", "points", "draft", "handles"].map((n) => [n, viewer.layer(n)]),
+    ["mask", "candidates", "rules", "points", "draft", "handles"].map((n) => [n, viewer.layer(n)]),
   );
 
   let state = { active: 0, headers: [] };
-  const ui = { selected: -1, drag: null, draft: null, preview: {}, grid: null, busy: null, error: null, saved: null };
+  const ui = { selected: -1, drag: null, draft: null, preview: {}, busy: null, error: null, saved: null };
   const history = createHistory();
 
   const header = () => state.headers[state.active];
@@ -71,7 +71,6 @@ function render({ model, el }) {
   }
 
   function changed() {
-    ui.grid = null;
     requestPreview();
     redraw();
   }
@@ -182,14 +181,6 @@ function render({ model, el }) {
   const payload = () => ({
     headers: state.headers.map(({ name, crop, rules }) => ({ name, crop, rules })),
   });
-
-  function test() {
-    return busy("segmenting…", async () => {
-      const { points } = await call("test", payload());
-      ui.grid = points;
-      viewer.fit();
-    });
-  }
 
   function save() {
     return busy("saving…", async () => {
@@ -348,7 +339,6 @@ function render({ model, el }) {
       c: () => setStep("crop"),
       r: () => setStep("rules"),
       f: () => viewer.fit(current.step === "rules" ? current.crop : undefined),
-      t: test,
       delete: deleteSelected,
       backspace: deleteSelected,
       escape: () => {
@@ -391,7 +381,6 @@ function render({ model, el }) {
       );
       drawRect(layers.mask, current.crop, "crop");
     }
-    if (ui.grid) drawGrid(layers.grid, ui.grid, "grid");
 
     if (current.step === "rules") {
       drawLines(layers.candidates, current.candidates, "candidate");
@@ -449,7 +438,6 @@ function render({ model, el }) {
           )
         : null,
       h("div", { class: "spacer" }),
-      h("button", { onclick: test, disabled: !!ui.busy || !current?.crop }, "Test"),
       h("button", { class: "primary", onclick: save, disabled: !!ui.busy || !!ui.saved }, "Save"),
     );
 
@@ -468,7 +456,6 @@ function render({ model, el }) {
           )
         : null,
       ui.error ? h("div", { class: "section error" }, ui.error) : null,
-      ui.grid ? h("div", { class: "section" }, `Test grid: ${ui.grid.length - 1} rows. `, h("button", { class: "link", onclick: () => ((ui.grid = null), redraw()) }, "hide")) : null,
       h("dl", { class: "section help" }, ...help.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
     );
 

@@ -371,9 +371,7 @@ class Taulu:
            Accept them (click, or `A` for all), draw missing ones, delete
            wrong ones. You need all vertical rules that continue into the
            table body, plus the top and bottom rule of the header.
-        3. **Test** (optional): segment the image with the annotation and see
-           the grid.
-        4. **Save**: writes the cropped header to `output_path` (.png) and the
+        3. **Save**: writes the cropped header to `output_path` (.png) and the
            rules next to it (.json).
 
         Annotating an existing output again opens the saved crop and rules.

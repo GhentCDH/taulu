@@ -7,8 +7,8 @@
 `Taulu.annotate` now opens a web annotator: in the browser from a script or
 with `taulu annotate`, and as an anywidget widget in a notebook (install
 `taulu[notebook]`). It suggests the header rules, warns about missing or
-doubtful lines, can test the segmentation, and annotates both headers of a
-split table in one session (pass a `Split` of output paths).
+doubtful lines, and annotates both headers of a split table in one session
+(pass a `Split` of output paths).
 
 The OpenCV window and the matplotlib notebook annotator are removed:
 

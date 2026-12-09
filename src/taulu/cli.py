@@ -315,7 +315,7 @@ def annotate(
     """
     Annotate the table header(s) in a web page.
 
-    Crop the header, accept or draw its rules, test the segmentation and save.
+    Crop the header, accept or draw its rules, and save.
     Running it again on the same output opens the saved annotation.
     """
     from .error import TauluException
