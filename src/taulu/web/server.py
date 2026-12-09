@@ -82,6 +82,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send(HTTPStatus.OK, bundle(app.script), "text/javascript")
             case "/style.css":
                 self._send(HTTPStatus.OK, stylesheet(), "text/css")
+            case "/favicon.ico":
+                self._send(HTTPStatus.NO_CONTENT, b"", "image/x-icon")
             case _:
                 self._send(HTTPStatus.NOT_FOUND, "not found", "text/plain")
 
