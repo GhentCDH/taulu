@@ -141,11 +141,13 @@ For a two-page table, give two outputs (`-o header_left.png -o header_right.png`
 `taulu tune page_01.png page_02.png -t header.png` (or `Taulu.tune(images, template_path=...)`) opens the tuner. Start from an existing config with `-c config.toml`. In a notebook, `Taulu.tune(...)` shows it as a widget.
 
 - **Images**: pass a few typical pages, or drop them on the page. **Single** shows one image; **Grid 3×3** shows up to nine, to check that the parameters work for all of them.
-- **Parameters**: each slider re-segments the visible images when you release it. Old grids stay dimmed until the new ones arrive. Hover a parameter for its description, and use ↺ to go back to the loaded value. For two-page tables, **L/R** gives a parameter a value per side.
-- **Layers** (single view): **Binary** and **Intersections** show the images the detector works on. Use them to tune `binarization_sensitivity`, `line_gap_fill`, `line_thickness` and `intersection_kernel_size`.
+- **Parameters**: the top of the panel has the parameters that matter most (intersection detection, rows, grid, speed); the rest is under **More parameters**. Each slider re-segments the visible images when you release it, and old grids stay dimmed until the new ones arrive. Hover a parameter name to see when to raise or lower it, and use ↺ to go back to the loaded value. For two-page tables, **L/R** gives a parameter a value per side.
+- **Tune intersection detection first**: switch the grid off and look at the **Binary** layer (the rules should be white, continuous lines; it shows the image after gap filling) and the **Intersections** layer (a dot where two rules cross, and little else). These depend on `binarization_sensitivity`, `line_gap_fill`, `line_thickness` and `intersection_kernel_size`.
+- **Row heights**: *fixed* uses `row_height_factor` times the header height; *auto* measures every row from the rules.
+- **Smoothing** is one slider from 0 (off) to 1 (straight rows and columns). It sets `smooth`, `smooth_strength` and `smooth_iterations`.
 - **Save** writes the config as TOML to `-o` (default `taulu.toml`), with only the values that differ from the defaults. **TOML** shows it. **Done** ends the session.
 
-Header alignment is cached per image, so a parameter change costs about 1 to 2 seconds per image. `detection_scale` below 1 makes it faster.
+Header alignment is cached per image, so a parameter change costs about 1 to 2 seconds per image. A lower `matching_scale` makes the alignment faster, but in the tuner a change re-aligns every image once.
 
 ## Parameters
 

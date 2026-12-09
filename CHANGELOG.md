@@ -23,6 +23,13 @@ The file format is the same (`header.png` + `header.json`). New annotations
 also store `"source": {"image", "crop"}`, so they can be opened again for
 editing; older files load as before.
 
+#### Quadratic smoothing removed
+
+`smooth_degree` is removed from `Taulu`, `TauluConfig` and
+`TableDetector.find_table_points`; smoothing always fits straight lines.
+Degree 2 crashed in the main grower anyway. Config files that still set
+`smooth_degree` load as before (the key is ignored).
+
 ### 🚀 Features
 
 - **Parameter tuner**: `taulu tune` / `Taulu.tune` opens a web UI (browser or

@@ -31,6 +31,7 @@ function render({ model, el }) {
   el.replaceChildren(root);
 
   let spec = [];
+  let groups = [];
   let initial = {};
   let values = {};
   let split = false;
@@ -48,6 +49,7 @@ function render({ model, el }) {
     saved: null,
     closed: false,
     tomlOpen: false,
+    moreOpen: false,
   };
   const stageCache = new Map(); // `${id}|${side}|${values}` -> { binary, intersections }
 
@@ -90,12 +92,35 @@ function render({ model, el }) {
     values[name] = value;
     ui.saved = null;
     renderParam(name);
+    // params that are only shown for some values of this one
+    spec.filter((p) => name in (p.show_if ?? {})).forEach((p) => renderParam(p.name));
     scheduleRun();
   }
 
   // ---- parameters panel
 
   const paramRows = new Map();
+
+  // one tooltip for all params, shown beside the panel so the panel's
+  // scrolling never cuts it off
+  const tip = h("div", { class: "param-tip", hidden: true });
+  root.append(tip);
+
+  function showTip(anchor, text) {
+    tip.textContent = text;
+    tip.hidden = false;
+    const rootBox = root.getBoundingClientRect();
+    const panelBox = params.getBoundingClientRect();
+    const anchorBox = anchor.getBoundingClientRect();
+    const besidePanel = panelBox.right + 340 < rootBox.right;
+    const left = besidePanel ? panelBox.right - rootBox.left + 8 : 8;
+    const below = besidePanel ? anchorBox.top : anchorBox.bottom + 4;
+    const top = Math.max(8, Math.min(below - rootBox.top, rootBox.height - tip.offsetHeight - 8));
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+  }
+
+  const hideTip = () => (tip.hidden = true);
 
   function numberControl(p, value, onChange) {
     const range = h("input", { type: "range", min: p.min, max: p.max, step: p.step, value });
@@ -113,9 +138,13 @@ function render({ model, el }) {
 
   function control(p, value, onChange) {
     if (p.kind === "bool") {
-      const box = h("input", { type: "checkbox", checked: !!value });
-      box.addEventListener("change", () => onChange(box.checked));
-      return h("label", { class: "control check" }, box, value ? "on" : "off");
+      return h(
+        "div",
+        { class: "control group" },
+        ...[false, true].map((on, i) =>
+          h("button", { class: !!value === on ? "active" : "", onclick: () => onChange(on) }, p.labels[i]),
+        ),
+      );
     }
     if (p.kind === "choice") {
       const select = h("select", {}, ...p.choices.map((c) => h("option", { value: c, selected: c === value }, c)));
@@ -172,10 +201,18 @@ function render({ model, el }) {
       body = control(p, value, (v) => setValue(name, v));
     }
 
+    const helpText = `${p.help}\n\nDefault: ${JSON.stringify(p.default)}`;
+    const label = h("span", { class: "param-name", tabindex: 0 }, p.label || name.replaceAll("_", " "), h("span", { class: "info" }, "?"));
+    label.addEventListener("mouseenter", () => showTip(label, helpText));
+    label.addEventListener("focus", () => showTip(label, helpText));
+    label.addEventListener("mouseleave", hideTip);
+    label.addEventListener("blur", hideTip);
+
+    const visible = Object.entries(p.show_if ?? {}).every(([k, v]) => values[k] === v);
     const row = h(
       "div",
-      { class: `param${changed ? " changed" : ""}`, title: `${p.description}\ndefault: ${JSON.stringify(p.default)}` },
-      h("div", { class: "param-head" }, h("span", { class: "param-name" }, name.replaceAll("_", " ")), toggle, reset),
+      { class: `param${changed ? " changed" : ""}`, hidden: !visible },
+      h("div", { class: "param-head" }, label, toggle, reset),
       body,
     );
     paramRows.get(name)?.replaceWith(row);
@@ -183,14 +220,25 @@ function render({ model, el }) {
     return row;
   }
 
-  function renderParams() {
-    const groups = [...new Set(spec.map((p) => p.group))];
-    fill(
-      params,
-      ...groups.map((group) =>
-        h("section", {}, h("h3", {}, group), ...spec.filter((p) => p.group === group).map((p) => renderParam(p.name))),
-      ),
+  function renderGroup(group) {
+    return h(
+      "section",
+      {},
+      h("h3", {}, group.name),
+      group.tip ? h("p", { class: "group-tip" }, group.tip) : null,
+      ...spec.filter((p) => p.group === group.name).map((p) => renderParam(p.name)),
     );
+  }
+
+  function renderParams() {
+    const more = h(
+      "details",
+      { class: "more", open: ui.moreOpen },
+      h("summary", {}, "More parameters"),
+      ...groups.filter((g) => !g.main).map(renderGroup),
+    );
+    more.addEventListener("toggle", () => (ui.moreOpen = more.open));
+    fill(params, ...groups.filter((g) => g.main).map(renderGroup), more);
   }
 
   // ---- images
@@ -484,7 +532,7 @@ function render({ model, el }) {
             running ? `segmenting ${running} image${running === 1 ? "" : "s"}… ` : "",
             ui.message ?? "",
             ui.saved ? h("span", { class: "good" }, ` saved ${ui.saved}`) : "",
-            !running && !ui.message && !ui.saved ? "Change a parameter to segment again. Hover a parameter for its description." : "",
+            !running && !ui.message && !ui.saved ? "Change a parameter to segment again. Hover a parameter name for when to change it." : "",
           ),
     );
   }
@@ -521,6 +569,7 @@ function render({ model, el }) {
   call("load")
     .then((loaded) => {
       spec = loaded.params;
+      groups = loaded.groups;
       initial = structuredClone(loaded.values);
       values = structuredClone(loaded.values);
       split = loaded.split;

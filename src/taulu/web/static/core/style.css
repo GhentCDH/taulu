@@ -87,23 +87,23 @@ body.taulu-page #app {
   border-bottom: 1px solid var(--border);
 }
 
-.taulu .toolbar .group {
+.taulu .group {
   display: flex;
 }
 
-.taulu .toolbar .group > button {
+.taulu .group > button {
   border-radius: 0;
 }
 
-.taulu .toolbar .group > button:first-child {
+.taulu .group > button:first-child {
   border-radius: 5px 0 0 5px;
 }
 
-.taulu .toolbar .group > button:last-child {
+.taulu .group > button:last-child {
   border-radius: 0 5px 5px 0;
 }
 
-.taulu .toolbar .group > button + button {
+.taulu .group > button + button {
   border-left-width: 0;
 }
 
@@ -634,4 +634,81 @@ body.taulu-page #app {
     border-right: none;
     border-bottom: 1px solid var(--border);
   }
+}
+
+/* ---- tuner: main parameters, tips and help */
+
+.taulu-tuner {
+  position: relative;
+}
+
+.taulu-tuner .group-tip {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+}
+
+.taulu-tuner .param-name {
+  cursor: help;
+  outline: none;
+}
+
+.taulu-tuner .param-name .info {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  margin-left: 5px;
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+  vertical-align: 1px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+
+.taulu-tuner .param-name:hover .info,
+.taulu-tuner .param-name:focus .info {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.taulu-tuner .param-tip {
+  position: absolute;
+  z-index: 10;
+  width: 320px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: pre-line;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.2);
+  pointer-events: none;
+}
+
+.taulu-tuner .param-tip[hidden],
+.taulu-tuner .param[hidden] {
+  display: none;
+}
+
+.taulu-tuner .control.group > button {
+  flex: 1;
+  padding: 2px 8px;
+}
+
+.taulu-tuner details.more {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.taulu-tuner details.more > summary {
+  padding: 10px 0 4px;
+  font-weight: 600;
+  cursor: pointer;
 }

@@ -51,9 +51,17 @@ def test_load_describes_params_and_images(tmp_path):
     loaded = _app(tmp_path).load({})
     params = {p["name"]: p for p in loaded["params"]}
     assert params["search_radius"]["splittable"]
-    assert not params["smooth"]["splittable"]
+    assert not params["smoothing"]["splittable"]
     assert params["intersection_kernel_size"]["step"] == 2
+    assert params["row_height_factor"]["show_if"] == {"auto_row_heights": False}
+    assert all(p["help"] for p in loaded["params"])
     assert loaded["values"]["search_radius"] == 60
+    assert loaded["values"]["smoothing"] == 0.0
+    groups = {g["name"]: g for g in loaded["groups"]}
+    assert groups["Intersection detection"]["main"]
+    assert "Binary" in groups["Intersection detection"]["tip"]
+    assert not groups["Growing"]["main"]
+    assert {p["group"] for p in loaded["params"]} <= set(groups)
     assert loaded["split"] and len(loaded["templates"]) == 2
     assert [i["name"] for i in loaded["images"]] == ["table_00.png"]
 
@@ -113,7 +121,7 @@ def test_stages_per_side(tmp_path):
 @needs_table
 def test_toml_save_and_close(tmp_path):
     app = _app(tmp_path)
-    values = {"search_radius": {"left": 50, "right": 70}, "smooth": True}
+    values = {"search_radius": {"left": 50, "right": 70}, "smoothing": 0.5}
     assert "[search_radius]" in app.toml({"values": values})["text"]
 
     assert "saved" in app.save({"values": values})
@@ -200,3 +208,34 @@ def test_header_not_found_is_a_clear_error(tmp_path):
         {"id": "0", "generation": 1, "values": {"matching_scale": 0.1}}
     )
     assert "could not find the header" in result["error"]
+
+
+def test_smoothing_level_round_trip():
+    from taulu.web.tuner import smoothing_level, smoothing_settings
+
+    assert smoothing_settings(0) == {"smooth": False}
+    for level in (0.1, 0.25, 0.5, 0.75, 1.0):
+        settings = smoothing_settings(level)
+        assert settings["smooth"]
+        assert 1 <= settings["smooth_iterations"] <= 5
+        config = TauluConfig(template_path="h.png", **settings)
+        assert smoothing_level(config) == level
+    # more smoothing uses more passes
+    assert (
+        smoothing_settings(0.9)["smooth_iterations"]
+        > smoothing_settings(0.2)["smooth_iterations"]
+    )
+
+
+@needs_table
+def test_unchanged_smoothing_keeps_the_config(tmp_path):
+    from taulu.web.tuner import TunerApp
+
+    config = TauluConfig(
+        template_path=TEMPLATES, smooth=True, smooth_strength=0.4, smooth_iterations=2
+    )
+    app = TunerApp(config, images=[table_image_path(0)], output=tmp_path / "t.toml")
+    values = app.load({})["values"]
+    # the config is not on the slider's curve, so an untouched slider keeps it
+    tuned = app._config(values)
+    assert (tuned.smooth_strength, tuned.smooth_iterations) == (0.4, 2)
