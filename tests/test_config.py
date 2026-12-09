@@ -181,3 +181,34 @@ class TestSchema:
         """All config fields + $schema should be present."""
         schema = generate_schema()
         assert len(schema["properties"]) == len(TauluConfig.model_fields) + 1
+
+
+class TestToToml:
+    """TauluConfig.to_toml writes TOML that from_toml reads back."""
+
+    def test_round_trip(self, tmp_path):
+        config = TauluConfig(
+            template_path=Split("left.png", "right.png"),
+            row_height_factor=[1.0, 0.8],
+            search_radius=Split(40, 80),
+            binarization_sensitivity=0.1,
+            smooth=True,
+            feature_detector="sift",
+        )
+        path = tmp_path / "out.toml"
+        path.write_text(config.to_toml())
+        loaded = TauluConfig.from_toml(path)
+
+        for name in TauluConfig.model_fields:
+            want, got = getattr(config, name), getattr(loaded, name)
+            if isinstance(want, Split):
+                assert isinstance(got, Split)
+                assert (got.left, got.right) == (want.left, want.right)
+            else:
+                assert got == want, name
+
+    def test_only_changed(self):
+        text = TauluConfig(template_path="h.png", search_radius=99).to_toml()
+        assert text == 'template_path = "h.png"\nsearch_radius = 99\n'
+        full = TauluConfig(template_path="h.png").to_toml(only_changed=False)
+        assert "binarization_sensitivity = 0.25" in full

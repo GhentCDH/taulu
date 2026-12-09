@@ -25,6 +25,7 @@ any parameter that differs between sides::
     binarization_sensitivity = 0.25  # same for both sides — scalar is fine
 """
 
+import json
 import tomllib
 from os import PathLike
 from typing import Any, Literal
@@ -198,3 +199,51 @@ class TauluConfig(BaseModel):
             if not key.startswith("$")
         }
         return cls(**parsed)
+
+    def to_toml(self, only_changed: bool = True) -> str:
+        """
+        Write this config as TOML that `from_toml` reads back.
+
+        `Split` values become `[name]` tables with `left` and `right` keys.
+
+        Args:
+            only_changed: Leave out values equal to their default
+                (`template_path` is always written).
+        """
+        values = {
+            name: getattr(self, name)
+            for name, field in type(self).model_fields.items()
+            if getattr(self, name) is not None
+            and (
+                not only_changed
+                or name == "template_path"
+                or getattr(self, name) != field.default
+            )
+        }
+        # TOML needs plain keys before tables
+        plain = [
+            f"{k} = {_toml_value(v)}"
+            for k, v in values.items()
+            if not isinstance(v, Split)
+        ]
+        tables = [
+            f"[{k}]\nleft = {_toml_value(v.left)}\nright = {_toml_value(v.right)}"
+            for k, v in values.items()
+            if isinstance(v, Split)
+        ]
+        return "\n\n".join(filter(None, ["\n".join(plain), *tables])) + "\n"
+
+
+def _toml_value(value: Any) -> str:
+    match value:
+        case bool():
+            return "true" if value else "false"
+        case int() | float():
+            return repr(value)
+        case str():
+            # JSON string escapes are valid TOML basic strings
+            return json.dumps(value)
+        case list() | tuple():
+            return "[" + ", ".join(_toml_value(v) for v in value) + "]"
+        case _:
+            raise TypeError(f"cannot write {type(value).__name__} to TOML")
