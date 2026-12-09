@@ -264,7 +264,11 @@ class TemplateMatcher:
         keypoints_tg, descriptors_tg = detector.detectAndCompute(self._template, None)
 
         if descriptors_im is None or descriptors_tg is None:
-            raise TauluException("No features detected in one or both images")
+            raise TauluException(
+                "could not find the header in the image (no features detected "
+                "in the header or the image); try a higher matching_scale or "
+                "another feature_detector"
+            )
 
         # Match features
         matches = self._match_features(matcher, descriptors_im, descriptors_tg)
