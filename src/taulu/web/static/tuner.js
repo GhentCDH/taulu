@@ -61,7 +61,25 @@ function render({ model, el }) {
     closed: false,
     tomlOpen: false,
     moreOpen: false,
+    // params the user set; suggestions for new images leave these alone
+    touched: new Set(),
   };
+
+  // take over suggested values (e.g. a lower detection scale for large
+  // images) for params the user did not set
+  function applySuggestions(suggestions = {}) {
+    const applied = Object.entries(suggestions).filter(([name]) => !ui.touched.has(name));
+    applied.forEach(([name, value]) => {
+      values[name] = value;
+      if (paramRows.has(name)) renderParam(name);
+    });
+    if (applied.length) {
+      ui.message = applied
+        .map(([name, value]) => `${name.replaceAll("_", " ")} set to ${value} for these large images, for speed.`)
+        .join(" ");
+    }
+    return applied.length > 0;
+  }
   const stageCache = new Map(); // `${id}|${side}|${values}` -> { binary, intersections }
 
   // ---- running segmentations
@@ -102,6 +120,7 @@ function render({ model, el }) {
 
   function setValue(name, value) {
     values[name] = value;
+    ui.touched.add(name);
     ui.saved = null;
     renderParam(name);
     // params that are only shown for some values of this one
@@ -399,9 +418,11 @@ function render({ model, el }) {
         reader.readAsDataURL(file);
       });
       try {
-        const entry = await call("add_image", { name: file.name, data });
+        const { suggestions, ...entry } = await call("add_image", { name: file.name, data });
         images.push(entry);
         if (!ui.active) ui.active = entry.id;
+        // a new scale means all results are outdated
+        if (applySuggestions(suggestions)) generation++;
       } catch (err) {
         ui.message = `${file.name}: ${err.message}`;
       }
@@ -583,13 +604,18 @@ function render({ model, el }) {
     .then((loaded) => {
       spec = loaded.params;
       groups = loaded.groups;
-      initial = structuredClone(loaded.values);
-      values = structuredClone(loaded.values);
+      initial = structuredClone(loaded.initial);
+      values = structuredClone(loaded.initial);
       split = loaded.split;
       images = loaded.images;
       ui.active = images[0]?.id ?? null;
       ui.mode = images.length > 1 ? "grid" : "single";
       ui.message = null;
+      applySuggestions(
+        Object.fromEntries(
+          Object.entries(loaded.values).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(loaded.initial[k])),
+        ),
+      );
       renderParams();
       renderAll();
       ensureResults();

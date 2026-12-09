@@ -147,7 +147,7 @@ For a two-page table, give two outputs (`-o header_left.png -o header_right.png`
 - **Smoothing** is one slider from 0 (off) to 1 (straight rows and columns). It sets `smooth`, `smooth_strength` and `smooth_iterations`.
 - **Save** writes the config as TOML to `-o` (default `taulu.toml`), with only the values that differ from the defaults. **TOML** shows it. **Done** ends the session.
 
-Header alignment is cached per image, so a parameter change costs about 1 to 2 seconds per image. A lower `matching_scale` makes the alignment faster, but in the tuner a change re-aligns every image once.
+Header alignment is cached per image, so a parameter change only re-runs the detection. For large images the tuner starts with a lower `detection_scale` (long side about 2000 px), which makes detection many times faster (e.g. 5 s to 0.5 s for a 6585 px scan); raise it if corners get imprecise. A lower `matching_scale` makes the alignment faster, but in the tuner a change re-aligns every image once.
 
 ## Parameters
 

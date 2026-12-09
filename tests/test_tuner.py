@@ -241,3 +241,62 @@ def test_unchanged_smoothing_keeps_the_config(tmp_path):
     # the config is not on the slider's curve, so an untouched slider keeps it
     tuned = app._config(values)
     assert (tuned.smooth_strength, tuned.smooth_iterations) == (0.4, 2)
+
+
+def test_suggested_detection_scale():
+    import numpy as np
+
+    from taulu.web.tuner import suggested_detection_scale
+
+    def image(h, w):
+        return np.zeros((h, w), np.uint8)
+
+    assert suggested_detection_scale([]) == 1.0
+    assert suggested_detection_scale([image(1500, 2000)]) == 1.0
+    # long side 4160 -> 2000 / 4160 = 0.48, rounded down to 0.45
+    assert suggested_detection_scale([image(3120, 4160)]) == 0.45
+    # the largest image decides
+    assert suggested_detection_scale([image(3120, 4160), image(5311, 6585)]) == 0.3
+
+
+@needs_table
+def test_large_images_get_a_lower_detection_scale(tmp_path):
+    from taulu.web.tuner import TunerApp
+
+    loaded = _app(tmp_path).load({})
+    assert loaded["initial"]["detection_scale"] == 1.0
+    assert loaded["values"]["detection_scale"] == 0.45
+
+    # a scale that the config sets is kept
+    config = TauluConfig(template_path=TEMPLATES, detection_scale=0.8)
+    app = TunerApp(config, images=[table_image_path(0)], output=tmp_path / "t.toml")
+    assert app.load({})["values"]["detection_scale"] == 0.8
+
+
+@needs_table
+def test_stages_at_detection_scale_are_drawn_full_size(tmp_path):
+    stages = _app(tmp_path).stages(
+        {"id": "0", "side": "left", "values": {"detection_scale": 0.25}}
+    )
+    assert (stages["binary"]["width"], stages["binary"]["height"]) == (4160, 3120)
+    assert stages["binary"]["scale"] == pytest.approx(0.25, abs=0.01)
+
+
+@needs_table
+def test_low_detection_scale_finds_the_same_grid():
+    import numpy as np
+
+    image = cv2.imread(table_image_path(0))
+    assert image is not None
+    alignment = Taulu.from_config(TauluConfig(template_path=TEMPLATES)).align(image)
+
+    def grid(scale):
+        config = TauluConfig(
+            template_path=TEMPLATES, row_height_factor=0.85, detection_scale=scale
+        )
+        return Taulu.from_config(config).segment_table(image, alignment=alignment)
+
+    full, small = grid(1.0), grid(0.3)
+    assert (small.rows, small.cols) == (full.rows, full.cols) == (13, 20)
+    offsets = np.abs(np.array(small.points) - np.array(full.points))
+    assert np.percentile(offsets, 95) <= 8

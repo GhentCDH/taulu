@@ -8,6 +8,7 @@ results come in one by one; a call with an outdated `generation` is skipped.
 
 import base64
 import json
+import math
 import os
 import threading
 import time
@@ -30,6 +31,20 @@ from .images import encode_image
 
 DISPLAY_SIDE = 2400
 MAX_PARALLEL = 4
+# detection is fast and still precise with the long side around this size
+DETECTION_TARGET_SIDE = 2000
+
+
+def suggested_detection_scale(images: list[MatLike]) -> float:
+    """
+    A detection scale that brings the largest image's long side to about
+    `DETECTION_TARGET_SIDE` pixels (rounded down to 0.05), or 1.0 for small
+    images.
+    """
+    longest = max((max(image.shape[:2]) for image in images), default=0)
+    if longest <= DETECTION_TARGET_SIDE:
+        return 1.0
+    return max(0.1, math.floor(DETECTION_TARGET_SIDE / longest * 20) / 20)
 
 
 @dataclass
@@ -222,10 +237,13 @@ PARAMS = [
         0.1,
         1,
         0.05,
-        help="Image scale for growing the grid only. The slow steps "
-        "(binarization, intersection matching, header alignment) always run "
-        "at full size, so this hardly changes the speed. Lower values make "
-        "the corners less precise. Leave it at 1.",
+        help="Scale of the image that binarization, intersection matching and "
+        "grid growing run on. Line thickness, kernel size and the other pixel "
+        "sizes stay in full-size pixels; taulu scales them along.\n"
+        "Lower is much faster on large images: the tuner starts at a scale "
+        "that brings the long side to about 2000 pixels.\n"
+        "Raise it when corners are off by a few pixels, thin or faint rules "
+        "disappear in the Binary layer, or auto row heights miss rows.",
     ),
     Param(
         "position_weight",
@@ -486,11 +504,15 @@ class TunerApp(WebApp):
             current = getattr(self.config, name)
             return _to_ui(current if current is not None else NONE_MEANS.get(name))
 
+        initial = {p.name: value(p.name) for p in PARAMS}
         template = self.config.template_path
         return {
             "groups": [asdict(g) for g in GROUPS],
             "params": params,
-            "values": {p.name: value(p.name) for p in PARAMS},
+            # `initial` is the config as loaded (what reset goes back to);
+            # `values` adds the suggestions for these images
+            "initial": initial,
+            "values": initial | self._suggestions(),
             "split": isinstance(template, Split),
             "templates": [template.left, template.right]
             if isinstance(template, Split)
@@ -499,11 +521,20 @@ class TunerApp(WebApp):
             "images": [self._describe(i) for i in self.images],
         }
 
+    def _suggestions(self) -> dict[str, Any]:
+        """Values that suit the current images better than the defaults."""
+        # only replace the default, never a scale the config sets
+        if self.config.detection_scale != 1.0:
+            return {}
+        scale = suggested_detection_scale([e.image for e in self.images.values()])
+        return {"detection_scale": scale} if scale != 1.0 else {}
+
     @rpc
     def add_image(self, payload: Payload) -> dict:
-        return self._add(
+        entry = self._add(
             str(payload.get("name", "image")), decode_image(payload.get("data"))
         )
+        return entry | {"suggestions": self._suggestions()}
 
     @rpc
     def remove_image(self, payload: Payload) -> None:
@@ -565,10 +596,12 @@ class TunerApp(WebApp):
         stages = cast(TableDetector, detector).stages(entry.image)
         # "binary" is shown after gap filling: that is what the cross kernel
         # is matched against, so line_gap_fill is visible too
+        # the stages are at detection scale; draw them at the image's full size
+        size = (entry.image.shape[1], entry.image.shape[0])
         return {
-            "binary": encode_image(stages["dilated"], max_side=DISPLAY_SIDE),
+            "binary": encode_image(stages["dilated"], DISPLAY_SIDE, size=size),
             "intersections": encode_image(
-                stages["intersections"], max_side=DISPLAY_SIDE
+                stages["intersections"], DISPLAY_SIDE, size=size
             ),
         }
 

@@ -159,3 +159,10 @@ def test_server_returns_result_on_finish(served):
             break
         threading.Event().wait(0.1)
     assert result["value"] == 42
+
+
+def test_encode_image_reports_a_given_size():
+    small = np.zeros((250, 500, 3), np.uint8)
+    encoded = encode_image(small, size=(2000, 1000))
+    assert (encoded["width"], encoded["height"]) == (2000, 1000)
+    assert encoded["scale"] == 0.25

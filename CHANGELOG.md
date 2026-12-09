@@ -23,6 +23,17 @@ The file format is the same (`header.png` + `header.json`). New annotations
 also store `"source": {"image", "crop"}`, so they can be opened again for
 editing; older files load as before.
 
+#### `detection_scale` now scales the whole detection
+
+`detection_scale` used to shrink the image only for growing the grid, after
+binarization and intersection matching ran at full size, so it saved little
+time. Now those steps run on the scaled image too, and the pixel sizes
+(`line_thickness`, `line_gap_fill`, `intersection_kernel_size`, the Sauvola
+window, `search_radius`, row heights) are scaled along; you still give them
+in full-size pixels. On large scans this is many times faster. Configs that
+already set `detection_scale` below 1 give slightly different grids.
+`TableDetector.stages()` and `apply()` return images at detection scale.
+
 #### Quadratic smoothing removed
 
 `smooth_degree` is removed from `Taulu`, `TauluConfig` and
