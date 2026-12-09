@@ -1,5 +1,6 @@
 """Tests for the parameter tuner and the pieces it relies on."""
 
+from os import PathLike
 from pathlib import Path
 
 import cv2
@@ -138,3 +139,56 @@ def test_unchanged_none_value_is_not_saved(tmp_path):
     assert "row_height_factor" not in app.toml({"values": values})["text"]
     values["row_height_factor"] = 0.9
     assert "row_height_factor = 0.9" in app.toml({"values": values})["text"]
+
+
+def test_tune_needs_templates():
+    from taulu.error import TauluException
+
+    with pytest.raises(TauluException, match="annotate the header first"):
+        Taulu.tune(backend="browser")
+
+
+@needs_table
+def test_tune_browser_backend(monkeypatch, tmp_path):
+    from taulu.web import server as web_server
+    from taulu.web.tuner import TunerApp
+
+    calls = {}
+
+    def fake_serve(app, port, open_browser):
+        calls.update(app=app, port=port, open_browser=open_browser)
+        return "config"
+
+    monkeypatch.setattr(web_server, "serve", fake_serve)
+    toml = tmp_path / "base.toml"
+    toml.write_text(TauluConfig(template_path="x.png", search_radius=33).to_toml())
+
+    result = Taulu.tune(
+        [table_image_path(0)],
+        toml,
+        template_path=Split[PathLike[str]](
+            EXAMPLES / "table_00_header_left.png",
+            EXAMPLES / "table_00_header_right.png",
+        ),
+        output=tmp_path / "out.toml",
+        backend="browser",
+        open_browser=False,
+    )
+    app = calls["app"]
+    assert result == "config" and isinstance(app, TunerApp)
+    assert app.config.search_radius == 33
+    assert isinstance(app.config.template_path, Split)
+    assert len(app.images) == 1 and not calls["open_browser"]
+
+
+@needs_table
+def test_tune_notebook_backend(tmp_path):
+    pytest.importorskip("anywidget")
+    widget = Taulu.tune(
+        [table_image_path(0)],
+        template_path=TEMPLATES,
+        output=tmp_path / "t.toml",
+        backend="notebook",
+    )
+    assert widget.app.script == "tuner"
+    assert widget.result is None

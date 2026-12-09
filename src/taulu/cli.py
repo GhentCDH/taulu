@@ -332,6 +332,67 @@ def annotate(
         raise _fail("cancelled, nothing saved")
 
 
+@app.command()
+def tune(
+    images: Annotated[
+        list[Path] | None,
+        typer.Argument(help="Table images to start with; add more in the page."),
+    ] = None,
+    config: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "-c", "--config", help="TOML config to start from. Repeat to merge."
+        ),
+    ] = None,
+    template: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "-t",
+            "--template",
+            help="Header template image. Give it twice (left, right) for split tables.",
+        ),
+    ] = None,
+    output: Annotated[
+        Path,
+        typer.Option("-o", "--output", help="Where Save writes the tuned TOML."),
+    ] = Path("taulu.toml"),
+    open_browser: Annotated[
+        bool,
+        typer.Option("--open/--no-open", help="Open the tuner in the browser."),
+    ] = True,
+    port: Annotated[
+        int, typer.Option(help="Port on 127.0.0.1, 0 picks a free one.")
+    ] = 0,
+):
+    """
+    Tune the detection parameters in a web page.
+
+    Move the sliders and see the segmentation of one image or a 3x3 grid
+    update. Save writes the parameters as TOML; Done ends the session.
+    """
+    from .error import TauluException
+    from .taulu import Taulu
+
+    try:
+        base = TauluConfig.from_toml(*config) if config else None
+        result = Taulu.tune(
+            [str(i) for i in images or []],
+            base,
+            template_path=_one_or_split(template, "--template") if template else None,
+            output=output,
+            backend="browser",
+            open_browser=open_browser,
+            port=port,
+        )
+    except TauluException as e:
+        raise _fail(e.message) from e
+    except (OSError, ValidationError) as e:
+        raise _fail(str(e)) from e
+    if result is None:
+        raise _fail("nothing saved")
+    typer.echo(f"saved {output}")
+
+
 def main(argv: list[str] | None = None):
     """Entry point for the `taulu` command."""
     app(args=argv, prog_name="taulu")

@@ -430,6 +430,87 @@ class Taulu:
 
         return serve(app, port=port, open_browser=open_browser)
 
+    @staticmethod
+    def tune(
+        images: list[PathLike[str] | str] | None = None,
+        config: TauluConfig | PathLike[str] | str | None = None,
+        *,
+        template_path: Splittable[PathLike[str]] | Splittable[str] | None = None,
+        output: PathLike[str] | str = "taulu.toml",
+        backend: Literal["auto", "browser", "notebook"] = "auto",
+        open_browser: bool = True,
+        port: int = 0,
+    ):
+        """
+        Open the parameter tuner: sliders for the `TauluConfig` parameters
+        and a live segmentation preview of your images.
+
+        Annotate the header(s) first (`Taulu.annotate`). In the tuner, add a
+        few typical pages (or pass them as `images`), look at one image or a
+        3x3 grid, change parameters and see the grids update. In the single
+        view, the Binary and Intersections layers show what the binarization
+        and line parameters do. Save writes the config as TOML to `output`.
+
+        Args:
+            images: Table images to start with; more can be added in the UI.
+            config: A `TauluConfig`, or the path of a TOML config to start from.
+            template_path: Header template(s); overrides the config's. Needed
+                when no config is given.
+            output: Where Save writes the TOML (asks before overwriting).
+            backend: `"auto"` (widget in a notebook, browser otherwise),
+                `"browser"` or `"notebook"`.
+            open_browser: Open the page automatically (browser backend).
+            port: Port for the browser backend; 0 picks a free one.
+
+        Returns:
+            Browser backend: the last saved `TauluConfig` (None if nothing
+            was saved), once you click Done. Notebook backend: the widget;
+            `widget.result` is the last saved `TauluConfig`.
+
+        Example:
+            >>> from taulu import Split, Taulu
+            >>> Taulu.tune(
+            ...     ["page_01.png", "page_02.png"],
+            ...     template_path=Split("header_left.png", "header_right.png"),
+            ... )
+        """
+        from .web.server import serve
+        from .web.tuner import TunerApp
+
+        if backend not in ("auto", "browser", "notebook"):
+            raise TauluException(
+                "backend must be one of: 'auto', 'browser', 'notebook'"
+            )
+        if isinstance(template_path, Split):
+            template_path = Split(
+                os.fspath(template_path.left), os.fspath(template_path.right)
+            )
+        elif template_path is not None:
+            template_path = os.fspath(template_path)
+        try:
+            if isinstance(config, TauluConfig):
+                base = config
+            elif config is not None:
+                base = TauluConfig.from_toml(config)
+            elif template_path is not None:
+                base = TauluConfig(template_path=template_path)
+            else:
+                raise TauluException(
+                    "give a config or template_path; annotate the header first with Taulu.annotate"
+                )
+            if template_path is not None:
+                base = base.model_copy(update={"template_path": template_path})
+            app = TunerApp(base, images=images, output=output)
+        except (OSError, ValueError) as e:
+            raise TauluException(str(e)) from e
+
+        if backend == "notebook" or (backend == "auto" and _running_in_notebook()):
+            from .web.widget import make_widget
+
+            return make_widget(app)
+
+        return serve(app, port=port, open_browser=open_browser)
+
     def align(
         self,
         image: MatLike,

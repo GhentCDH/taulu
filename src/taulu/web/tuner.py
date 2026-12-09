@@ -140,7 +140,7 @@ class TunerApp(WebApp):
         self._lock = threading.Lock()
         self._slots = threading.Semaphore(MAX_PARALLEL)
         for path in images or []:
-            image = cv.imread(os.fspath(path))
+            image = cv.imread(os.fspath(path)) if Path(path).is_file() else None
             if image is None:
                 raise FileNotFoundError(f"could not read image {path}")
             self._add(Path(path).name, image)
