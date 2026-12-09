@@ -430,12 +430,39 @@ class Taulu:
 
         return serve(app, port=port, open_browser=open_browser)
 
+    def align(
+        self,
+        image: MatLike,
+        visual: bool = False,
+        visual_notebook: bool = False,
+    ) -> NDArray | Split[NDArray]:
+        """
+        Find the header template(s) in `image`.
+
+        The result only depends on the image, the templates, `feature_detector`
+        and `matching_scale`. Pass it to `segment_table(alignment=...)` to
+        segment the same image again with other parameters without repeating
+        this (slow) step.
+
+        Returns:
+            The homography from template to image, or a `Split` of two.
+        """
+        now = perf_counter()
+        h = self._aligner.align(
+            image,
+            visual=visual,
+            visual_notebook=visual_notebook,
+        )
+        logger.info(f"Header alignment took {perf_counter() - now:.2f} seconds")
+        return h
+
     def segment_table(
         self,
         image: MatLike | PathLike[str] | str,
         filtered: MatLike | PathLike[str] | str | None = None,
         debug_view: bool = False,
         debug_view_notebook: bool = False,
+        alignment: NDArray | Split[NDArray] | None = None,
     ) -> SegmentedTable:
         """
         Segment a table image into a grid of cells.
@@ -447,6 +474,9 @@ class Taulu:
             image: Table image to segment (file path or numpy array).
             filtered: Optional pre-filtered binary image for corner detection.
                 If provided, binarization parameters are ignored.
+            alignment: Result of `align(image)` from a `Taulu` with the same
+                templates, `feature_detector` and `matching_scale`. Skips the
+                header alignment step.
             debug_view: Show intermediate processing steps via OpenCV windows. Press 'n' to advance,
                 'q' to quit. Default: False
             debug_view_notebook: Show intermediate processing steps inline in a Jupyter notebook
@@ -481,14 +511,15 @@ class Taulu:
             )
             logger.info(f"Intersection model took {perf_counter() - now:.2f} seconds")
 
-        now = perf_counter()
-        h = self._aligner.align(
-            image,  # ty: ignore[invalid-argument-type]
-            visual=debug_view,
-            visual_notebook=debug_view_notebook,
+        h = (
+            alignment
+            if alignment is not None
+            else self.align(
+                cast(MatLike, image),
+                visual=debug_view,
+                visual_notebook=debug_view_notebook,
+            )
         )
-        align_time = perf_counter() - now
-        logger.info(f"Header alignment took {align_time:.2f} seconds")
 
         # find the starting point for the table grid algorithm
 
