@@ -72,6 +72,8 @@ PARAMS = [
 TUNABLE = {p.name for p in PARAMS}
 # alignment depends only on these (plus the image and the templates)
 ALIGNMENT_KEYS = ("feature_detector", "matching_scale")
+# what Taulu uses when the config value is None
+NONE_MEANS = {"row_height_factor": 1.0}
 
 
 def _splittable(name: str) -> bool:
@@ -167,7 +169,13 @@ class TunerApp(WebApp):
     def _config(self, values: Any) -> TauluConfig:
         if not isinstance(values, dict):
             raise RpcError("values must be an object")
-        changes = {k: _from_ui(v) for k, v in values.items() if k in TUNABLE}
+        changes = {
+            k: _from_ui(v)
+            for k, v in values.items()
+            if k in TUNABLE
+            # keep None when the UI shows what None means, so it is not saved
+            and not (getattr(self.config, k) is None and v == NONE_MEANS.get(k))
+        }
         try:
             return TauluConfig(**(dict(self.config) | changes))
         except ValidationError as e:
@@ -196,7 +204,14 @@ class TunerApp(WebApp):
         template = self.config.template_path
         return {
             "params": params,
-            "values": {p.name: _to_ui(getattr(self.config, p.name)) for p in PARAMS},
+            "values": {
+                p.name: _to_ui(
+                    getattr(self.config, p.name)
+                    if getattr(self.config, p.name) is not None
+                    else NONE_MEANS.get(p.name)
+                )
+                for p in PARAMS
+            },
             "split": isinstance(template, Split),
             "templates": [template.left, template.right]
             if isinstance(template, Split)

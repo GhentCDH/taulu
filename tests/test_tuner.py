@@ -128,3 +128,13 @@ def test_toml_save_and_close(tmp_path):
 
     app.close({})
     assert app.done and app.result.smooth
+
+
+@needs_table
+def test_unchanged_none_value_is_not_saved(tmp_path):
+    app = _app(tmp_path)
+    values = app.load({})["values"]
+    assert values["row_height_factor"] == 1.0
+    assert "row_height_factor" not in app.toml({"values": values})["text"]
+    values["row_height_factor"] = 0.9
+    assert "row_height_factor = 0.9" in app.toml({"values": values})["text"]

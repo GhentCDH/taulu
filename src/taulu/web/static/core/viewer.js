@@ -12,6 +12,7 @@ function createViewer(container) {
   let size = { width: 1, height: 1 };
   let spaceDown = false;
   let pan = null;
+  let pendingFit = null;
 
   function apply() {
     world.setAttribute("transform", `matrix(${view.scale} 0 0 ${view.scale} ${view.tx} ${view.ty})`);
@@ -36,7 +37,12 @@ function createViewer(container) {
   // fit rect [x, y, w, h] (default: the whole image) into the viewer
   function fit(rect = [0, 0, size.width, size.height], padding = 0.04) {
     const box = svg.getBoundingClientRect();
-    if (box.width === 0 || box.height === 0) return;
+    if (box.width === 0 || box.height === 0) {
+      // not laid out yet: fit once the viewer gets a size
+      pendingFit = [rect, padding];
+      return;
+    }
+    pendingFit = null;
     const [x, y, w, h] = rect;
     const scale = Math.min(box.width / (w * (1 + 2 * padding)), box.height / (h * (1 + 2 * padding)));
     view = { scale, tx: box.width / 2 - (x + w / 2) * scale, ty: box.height / 2 - (y + h / 2) * scale };
@@ -86,7 +92,7 @@ function createViewer(container) {
   svg.addEventListener("pointerup", endPan, true);
   svg.addEventListener("pointercancel", endPan, true);
 
-  new ResizeObserver(() => apply()).observe(svg);
+  new ResizeObserver(() => (pendingFit ? fit(...pendingFit) : apply())).observe(svg);
 
   return {
     svg,
@@ -95,12 +101,14 @@ function createViewer(container) {
       if (!layers.has(name)) layers.set(name, svgEl("g", { class: `layer-${name}` }, world));
       return layers.get(name);
     },
+    // keeps the zoom when the new image has the same size (e.g. a debug layer)
     setImage({ url, width, height }) {
+      const resized = size.width !== width || size.height !== height;
       size = { width, height };
       image.setAttribute("href", url);
       image.setAttribute("width", width);
       image.setAttribute("height", height);
-      fit();
+      if (resized) fit();
     },
     setSpace(down) {
       spaceDown = down;
